@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-    <img alt="pullwarden" src="docs/assets/banner-light.svg" width="480">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wordmark-dark.svg">
+    <img alt="pullwarden" src="docs/assets/wordmark-light.svg" width="480">
   </picture>
 </h1>
 
