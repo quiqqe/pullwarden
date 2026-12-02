@@ -1,9 +1,11 @@
-<p align="center">
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-    <img alt="pullwarden: AI reviews your pull requests and fixes them" src="docs/assets/banner-light.svg" width="100%">
+    <img alt="pullwarden" src="docs/assets/banner-light.svg" width="480">
   </picture>
-</p>
+</h1>
+
+<p align="center">Reviews your pull requests, then fixes what it found. From your terminal.</p>
 
 <p align="center">
   <a href="#-installation"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white"></a>
