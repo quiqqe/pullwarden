@@ -121,14 +121,16 @@ class PublishTest(FakeGh):
         self.assertEqual(tried, [("repos/o/r/issues/7/comments", ""), ("repos/o/r/pulls/7/comments", "line"),
                                  ("repos/o/r/pulls/7/comments", "file"), ("repos/o/r/issues/7/comments", "")])
         last = self.posts()[-1][1]["body"]
-        self.assertTrue(last.startswith("<!-- pullwarden -->\n[`a.php:99`](https://github.com/o/r/blob/" + HEAD + "/a.php#L99)"))
+        # голая ссылка на отдельной строке: иначе GitHub не разворачивает код
+        self.assertIn("`a.php:99`", last.split("\n"))
+        self.assertIn(f"https://github.com/o/r/blob/{HEAD}/a.php#L96-L99", last.split("\n"))
         self.assertNotIn("```suggestion", last)
         self.assertEqual(out.unposted, [])
 
     def test_file_not_in_pr_goes_to_plain_comment(self):
         out = self.run_publish(text(COMMENT, f"<<<INLINE 7@{HEAD} view.php:5-6>>>\nфайла нет в PR\n<<<END>>>"))
         self.assertEqual([path for path, _ in self.posts()], ["repos/o/r/issues/7/comments"] * 2)
-        self.assertIn("/view.php#L5-L6", self.posts()[-1][1]["body"])
+        self.assertIn(f"https://github.com/o/r/blob/{HEAD}/view.php#L2-L6", self.posts()[-1][1]["body"].split("\n"))
         self.assertEqual(out.unposted, [])
 
     def test_other_error_does_not_fall_through(self):

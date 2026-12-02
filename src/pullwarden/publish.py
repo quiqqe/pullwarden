@@ -9,6 +9,7 @@
 — лейбл только из разрешённых, остальные статусы снимаются; чужие лейблы не трогаются.
 """
 from dataclasses import dataclass, field
+from urllib.parse import quote
 
 from . import github
 from .blocks import Parsed
@@ -139,9 +140,12 @@ def _outside(repo: Repo, pr: int, sha: str, i, in_pr: bool, out: Outcome) -> Non
     """По одному, от точного места к общему: строка → файл → обычный комментарий. Вниз идём только при 422 (GitHub место
     не принял); при другой ошибке комментарий мог создаться. Файл вне PR GitHub не принимает вовсе — сразу обычный."""
     where = f"{i.path}:{i.start}" + (f"-{i.end}" if i.end != i.start else "")
-    anchor = f"L{i.start}" + (f"-L{i.end}" if i.end != i.start else "")
+    top = max(1, i.start - 3)  # три строки выше, как у обычного комментария на строке
+    anchor = f"L{top}" + (f"-L{i.end}" if i.end != top else "")
     text = i.body.removeprefix(repo.marker).strip().replace("```suggestion", "```")  # suggestion живёт только на строке
-    ref = _body(f"[`{where}`](https://github.com/{repo.name}/blob/{sha}/{i.path}#{anchor})\n\n{text}\n", repo.marker)
+    # голая ссылка отдельной строкой: так GitHub показывает сам код; ссылка с текстом или в списке остаётся просто ссылкой
+    url = f"https://github.com/{repo.name}/blob/{sha}/{quote(i.path)}#{anchor}"
+    ref = _body(f"`{where}`\n\n{url}\n\n{text}\n", repo.marker)
     tries = []
     if in_pr:
         tries = [(_t("строка кода"), f"pulls/{pr}/comments", dict(_line(repo, i), commit_id=sha)),
