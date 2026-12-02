@@ -147,20 +147,20 @@ EN = {
         "a string",
     "таблица":
         "a table",
-    "АВТО: нужен ответ автора. {}":
-        "AUTO: needs the author. {}",
+    " ❓ нужен ответ автора**\n\n{}":
+        " ❓ needs the author**\n\n{}",
     "отдельных файлов правил нет":
         "there are no separate rule files",
-    "АВТО: not fixed. Причина: {}":
-        "AUTO: not fixed. Reason: {}",
+    " 🚫 не исправлено**\n\n**Причина:** {}":
+        " 🚫 not fixed**\n\n**Reason:** {}",
     "▶ {}#{}: тредов в работу {}":
         "▶ {}#{}: threads to handle {}",
     "## Дополнительно от команды\n\n":
         "## From the team\n\n",
-    "АВТО: fixed в {}. {}":
-        "AUTO: fixed in {}. {}",
-    "АВТО: fixed. {}":
-        "AUTO: fixed. {}",
+    " ✅ исправлено** в {}\n\n{}":
+        " ✅ fixed** in {}\n\n{}",
+    " ✅ исправлено**\n\n{}":
+        " ✅ fixed**\n\n{}",
     "Пропущен: PR закрыт или из форка, пушить некуда.":
         "Skipped: the PR is closed or comes from a fork, there is nowhere to push.",
     "Нерешённых тредов без ответа агента нет.":
@@ -205,8 +205,8 @@ EN = {
         " (not published: the file changed during the work, run again)",
     "Агент счёл замечание исправленным, но изменённых под него файлов не назвал, проверь вручную. Пояснение агента: {}":
         "The agent considers the comment fixed but named no files changed for it, check manually. The agent's explanation: {}",
-    "АВТО: правки по комментариям ревью\n\n{}\n\n{}\n":
-        "AUTO: address review comments\n\n{}\n\n{}\n",
+    "Pullwarden: правки по комментариям ревью\n\n{}\n\n{}\n":
+        "Pullwarden: address review comments\n\n{}\n\n{}\n",
     "**Пуш отклонён**, ответы не опубликованы: {}":
         "**The push was rejected**, the replies were not published: {}",
     "Коммит {} остался в `{}`.":
@@ -681,8 +681,8 @@ EN = {
         "https://developers.openai.com/codex (npm i -g @openai/codex), then `codex login`",
     "Node.js (https://nodejs.org): MCP-сервер трекера запускается через npx mcp-remote":
         "Node.js (https://nodejs.org): the tracker's MCP server runs through npx mcp-remote",
-    "{}\nКомментарии к строкам: {}. Вердикт — в общем комментарии.":
-        "{}\nLine comments: {}. The verdict is in the general comment.",
+    "{}\n**🛡️ Pullwarden** · комментариев к строкам: {}. Вердикт — в общем комментарии.":
+        "{}\n**🛡️ Pullwarden** · line comments: {}. The verdict is in the general comment.",
     "ОШИБКА":
         "ERROR",
     "блок {}":
@@ -803,8 +803,8 @@ EN = {
         "- {}: to review {}",
     "#{} лейбл {}":
         "#{} label {}",
-    "{}\nКомментарии к строкам: {}.":
-        "{}\nLine comments: {}.",
+    "{}\n**🛡️ Pullwarden** · комментариев к строкам: {}.":
+        "{}\n**🛡️ Pullwarden** · line comments: {}.",
     "**Движок вернул ошибку:** {}":
         "**The engine returned an error:** {}",
     "Поток: `{}`":

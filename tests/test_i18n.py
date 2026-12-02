@@ -117,8 +117,8 @@ class EnglishTextsTest(English):
             self.assertFalse(CYR.search(morning.summary_prompt(cfg, "R", True, note)))
 
     def test_replies_recognized_in_both_languages(self):
-        self.assertEqual(fix.reply_text("fixed", "done", "abcdef1234567"), "AUTO: fixed in abcdef1234. done")
-        for body in ("АВТО: fixed. x", "AUTO: fixed. x"):
+        self.assertEqual(fix.reply_text("fixed", "done", "abcdef1234567"), "**🛡️ Pullwarden · ✅ fixed** in abcdef1234\n\ndone")
+        for body in ("АВТО: fixed. x", "AUTO: fixed. x", "**🛡️ Pullwarden · ✅ исправлено**\n\nx", "**🛡️ Pullwarden · 🚫 not fixed**\n\nx"):
             thread = {"isResolved": False, "comments": {"nodes": [{"author": None, "body": body}]}}
             self.assertEqual(fix.open_threads({"reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}}, "m"), [])
 

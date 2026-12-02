@@ -28,7 +28,8 @@ from . import i18n
 from .i18n import _t
 
 PARALLEL = 3
-PREFIXES = ("АВТО:", "AUTO:")  # свой ответ узнаём на любом языке
+SIGN = "**🛡️ Pullwarden ·"  # начало нашего ответа на любом языке
+PREFIXES = (SIGN, "АВТО:", "AUTO:")  # последние два — ответы прежних версий
 CO_AUTHOR = "Co-Authored-By: pullwarden <noreply@pullwarden.dev>"
 
 # last: 50 — чтобы последний элемент был последним сообщением треда
@@ -209,10 +210,10 @@ def run_checks(ctx, head: str, changed: list[tuple[str, bool]], checks: list[dic
 def reply_text(status: str, text: str, sha: str) -> str:
     text = text.strip()
     if status == "fixed":
-        return _t("АВТО: fixed в {}. {}", sha[:10], text) if sha else _t("АВТО: fixed. {}", text)
+        return SIGN + (_t(" ✅ исправлено** в {}\n\n{}", sha[:10], text) if sha else _t(" ✅ исправлено**\n\n{}", text))
     if status == "not_fixed":
-        return _t("АВТО: not fixed. Причина: {}", text)
-    return _t("АВТО: нужен ответ автора. {}", text)
+        return SIGN + _t(" 🚫 не исправлено**\n\n**Причина:** {}", text)
+    return SIGN + _t(" ❓ нужен ответ автора**\n\n{}", text)
 
 
 def first_line(text: str) -> str:
@@ -333,7 +334,7 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
         if diff and fixed and not problems and not dry and not rejected:
             wgit(ctx, "add", "-A", check=True)
             body = "\n".join(f"- {label(known[k])} — {first_line(decisions[k][1])}" for k in fixed)
-            wgit(ctx, "commit", "-q", "-F", "-", check=True, inp=_t("АВТО: правки по комментариям ревью\n\n{}\n\n{}\n", body, CO_AUTHOR))
+            wgit(ctx, "commit", "-q", "-F", "-", check=True, inp=_t("Pullwarden: правки по комментариям ревью\n\n{}\n\n{}\n", body, CO_AUTHOR))
             sha = wgit(ctx, "rev-parse", "HEAD", check=True).stdout.strip()
             pushed = wgit(ctx, "push", "-q", f"https://github.com/{repo.name}.git", f"HEAD:refs/heads/{pr['headRefName']}")
             rejected = keep = pushed.returncode != 0

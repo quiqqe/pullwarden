@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pullwarden import blocks, engines, review  # noqa: E402
+from pullwarden import blocks, engines, fix, review  # noqa: E402
 from pullwarden.config import Repo  # noqa: E402
 from pullwarden.engines import Result  # noqa: E402
 from pullwarden.publish import Outcome, publish  # noqa: E402
@@ -125,6 +125,8 @@ class PublishTest(FakeGh):
         self.assertIn("`a.php:99`", last.split("\n"))
         self.assertIn(f"https://github.com/o/r/blob/{HEAD}/a.php#L96-L99", last.split("\n"))
         self.assertNotIn("```suggestion", last)
+        self.assertLess(last.index("вне дифа"), last.index("`a.php:99`"))  # заголовок над местом
+        self.assertEqual(fix.place(last.replace(HEAD, "a" * 40))["line"], 99)  # и fix место находит
         self.assertEqual(out.unposted, [])
 
     def test_file_not_in_pr_goes_to_plain_comment(self):

@@ -64,7 +64,7 @@ pullwarden review --prs 42 --dry --open
 |---|---|
 | 🔍 **Line-level review** | Every finding lands on its line. If GitHub refuses the line, it goes to the file; if the file is not in the PR, to a regular comment with a permalink. |
 | 🧬 **Finding origin** | Each finding says whether the PR introduced it, it existed before, or it existed and the PR touches it. Three levels: blocker, non-blocking, suggestion. |
-| 🛠️ **Fix mode** | Takes unresolved review threads and its own regular PR comments, edits code in a separate worktree, pushes without force, replies `fixed`, `not fixed` with a reason or `needs the author`, and resolves what it fixed. |
+| 🛠️ **Fix mode** | Takes unresolved review threads and its own regular PR comments, edits code in a separate worktree, pushes without force, replies as Pullwarden: `✅ fixed`, `🚫 not fixed` with a reason or `❓ needs the author`, and resolves what it fixed. |
 | ☀️ **Morning report** | Reviews new PRs across your repositories, checks the issue tracker, adds weekly metrics, and opens one report. |
 | 🗓️ **Native schedules** | launchd, systemd timers or cron, Task Scheduler. Nothing of its own stays resident. |
 | 🎛️ **A real terminal menu** | Pick PRs with the space bar, change every setting, see labels and people from GitHub. Your comments in the config survive. |

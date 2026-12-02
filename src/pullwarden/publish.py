@@ -119,7 +119,7 @@ def _line(repo: Repo, i) -> dict:
 def _review(repo: Repo, pr: int, sha: str, items: list, out: Outcome, held_stale: list) -> None:
     comments = [_line(repo, i) for i in items]
     payload = {"commit_id": sha, "event": "COMMENT", "comments": comments,
-               "body": _t("{}\nКомментарии к строкам: {}. Вердикт — в общем комментарии.", repo.marker, len(comments))}
+               "body": _t("{}\n**🛡️ Pullwarden** · комментариев к строкам: {}. Вердикт — в общем комментарии.", repo.marker, len(comments))}
     try:
         out.op(_t("строки #{} ({})", pr, len(comments)), "OK", github.post_json(f"repos/{repo.name}/pulls/{pr}/reviews", payload))
         out.held_lines = held_stale
@@ -145,7 +145,8 @@ def _outside(repo: Repo, pr: int, sha: str, i, in_pr: bool, out: Outcome) -> Non
     text = i.body.removeprefix(repo.marker).strip().replace("```suggestion", "```")  # suggestion живёт только на строке
     # голая ссылка отдельной строкой: так GitHub показывает сам код; ссылка с текстом или в списке остаётся просто ссылкой
     url = f"https://github.com/{repo.name}/blob/{sha}/{quote(i.path)}#{anchor}"
-    ref = _body(f"`{where}`\n\n{url}\n\n{text}\n", repo.marker)
+    head, _, rest = text.partition("\n\n")  # заголовок и уровень, потом место, потом суть
+    ref = _body(f"{head}\n\n`{where}`\n\n{url}\n\n{rest}".rstrip() + "\n", repo.marker)
     tries = []
     if in_pr:
         tries = [(_t("строка кода"), f"pulls/{pr}/comments", dict(_line(repo, i), commit_id=sha)),

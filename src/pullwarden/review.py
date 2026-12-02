@@ -215,7 +215,7 @@ def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
     if out.held_lines:
         f = base.with_suffix(".review.json")
         f.write_text(json.dumps({"commit_id": out.held_sha, "event": "COMMENT", "comments": out.held_lines,
-                                 "body": _t("{}\nКомментарии к строкам: {}.", repo.marker, len(out.held_lines))}, ensure_ascii=False, indent=1),
+                                 "body": _t("{}\n**🛡️ Pullwarden** · комментариев к строкам: {}.", repo.marker, len(out.held_lines))}, ensure_ascii=False, indent=1),
                      encoding="utf-8")
         lines += ["", _t("Комментарии на строках не опубликованы ({}), проверь PR и отправь: `gh api -X POST "
                          "repos/{}/pulls/{}/reviews --input {}`", len(out.held_lines), repo.name, n, f)]

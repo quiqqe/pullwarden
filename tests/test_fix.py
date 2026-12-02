@@ -47,7 +47,7 @@ def note(id, body, mine=True, hidden=False):
 M = "<!-- pullwarden -->\n"
 NOTES = [note("N1", M + "### 🟡 Неблокирующее · внёс PR: нет теста"), note("N2", M + "### 🔴 Блокер · CI красный"),
          note("N3", M + "### 🟡 уже отвечено"), note("N4", M + "### 🟡 скрыто", hidden=True), note("N5", M + "### 🟡 чужое", mine=False),
-         note("N6", M + "### Автоматическое ревью"), note("N7", "АВТО: not fixed.\n\nhttps://x/pull/7#issuecomment-N3")]
+         note("N6", M + "### 🛡️ Pullwarden · ревью"), note("N7", "АВТО: not fixed.\n\nhttps://x/pull/7#issuecomment-N3")]
 if "reviewThreads" in q:
     ids = os.environ.get("THREADS", "T1,T2,T3,T4,T5,T6,T7,T8,T9").split(",")
     print(json.dumps({"data": {"repository": {"pullRequest": {
@@ -226,9 +226,9 @@ class FixTest(unittest.TestCase):
         self.assertEqual(git("rev-parse", f"{head}^", cwd=self.remote), self.base)  # поверх, без переписывания
         self.assertIn("- a.txt:1 — исправил строку", git("log", "-1", "--format=%B", head, cwd=self.remote))
         rep = self.replies(calls)
-        self.assertEqual(rep["T1"], f"АВТО: fixed в {head[:10]}. исправил строку")
-        self.assertEqual(rep["T2"], "АВТО: not fixed. Причина: имя по правилам")
-        self.assertEqual(rep["T5"], "АВТО: нужен ответ автора. какой вариант?")
+        self.assertEqual(rep["T1"], f"**🛡️ Pullwarden · ✅ исправлено** в {head[:10]}\n\nисправил строку")
+        self.assertEqual(rep["T2"], "**🛡️ Pullwarden · 🚫 не исправлено**\n\n**Причина:** имя по правилам")
+        self.assertEqual(rep["T5"], "**🛡️ Pullwarden · ❓ нужен ответ автора**\n\nкакой вариант?")
         self.assertNotIn("CHUZHOY", rep)
         self.assertEqual(self.resolved(calls), ["T1"])  # outdated, на весь файл и LEFT не закрываются
         self.assertFalse(self.wt().exists())
@@ -254,7 +254,7 @@ class FixTest(unittest.TestCase):
         calls, report = self.run_fix("nochange")
         rep = self.replies(calls)
         self.assertIn("файл не изменён", rep["T1"])
-        self.assertEqual(rep["T7"], "АВТО: fixed. уже исправлено")
+        self.assertEqual(rep["T7"], "**🛡️ Pullwarden · ✅ исправлено**\n\nуже исправлено")
         self.assertEqual(self.resolved(calls), [])
 
     def test_edit_outside_thread_lines_is_not_closed(self):
@@ -371,9 +371,9 @@ class FixTest(unittest.TestCase):
     def test_file_thread_is_checked_by_lines_from_its_text(self):
         calls, report = self.run_fix(THREADS="F1,F20,F0")
         rep = self.replies(calls)
-        self.assertIn("fixed в", rep["F1"])
+        self.assertIn("✅ исправлено** в ", rep["F1"])
         self.assertIn("правка не в строках треда", rep["F20"])  # правка в строке 1
-        self.assertIn("fixed в", rep["F0"])  # места нет: отвечаем, но не закрываем
+        self.assertIn("✅ исправлено** в ", rep["F0"])  # места нет: отвечаем, но не закрываем
         self.assertEqual(self.resolved(calls), ["F1"])
 
     def test_regular_comments_are_answered_and_hidden(self):
@@ -381,8 +381,8 @@ class FixTest(unittest.TestCase):
         self.assertIn("Запушен коммит", report)  # other.txt назван в ответе на N1
         posts = [c["v"]["b"] for c in calls if c["q"] == "note"]
         self.assertEqual(len(posts), 2)
-        self.assertTrue(posts[0].startswith("АВТО: fixed в ") and "issuecomment-N1" in posts[0])
-        self.assertTrue(posts[1].startswith("АВТО: нужен ответ автора") and "issuecomment-N2" in posts[1])
+        self.assertTrue(posts[0].startswith("**🛡️ Pullwarden · ✅ исправлено** в ") and "issuecomment-N1" in posts[0])
+        self.assertTrue(posts[1].startswith("**🛡️ Pullwarden · ❓ нужен ответ автора**") and "issuecomment-N2" in posts[1])
         self.assertEqual([c["v"]["c"] for c in calls if "c" in c["v"]], ["N1"])
         prompt = self.engine.prompts[0]
         for other in ("N3", "N4", "N5", "N6", "N7"):  # отвечено, скрыто, чужое, общий комментарий, свой ответ
@@ -396,7 +396,7 @@ class FixTest(unittest.TestCase):
 
     def test_empty_block_one_failed_reply_duplicates_cyrillic(self):
         calls, report = self.run_fix("swallow")
-        self.assertEqual(self.replies(calls)["T6"], "АВТО: not fixed. Причина: не нужно")
+        self.assertEqual(self.replies(calls)["T6"], "**🛡️ Pullwarden · 🚫 не исправлено**\n\n**Причина:** не нужно")
         calls, report = self.run_fix(FAIL_REPLY="T2", HEAD_SHA=self.remote_head())  # первый запуск уже запушил
         self.assertIn("ошибка публикации", report)
         self.assertIn("T5", self.replies(calls))
