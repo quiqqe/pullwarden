@@ -28,8 +28,8 @@ q = next((x[6:] for x in a if x.startswith("query=")), "")
 v = {x.split("=", 1)[0]: x.split("=", 1)[1] for x in a if "=" in x and not x.startswith("query=")}
 with open(os.environ["GH_LOG"], "a") as f:
     f.write(json.dumps({"q": q[:30], "v": v}, ensure_ascii=False) + "\n")
-def th(id, bodies, path="a.txt", line=1, outdated=False, side="RIGHT", resolved=False):
-    return {"id": id, "isResolved": resolved, "isOutdated": outdated, "path": path, "line": line, "startLine": None,
+def th(id, bodies, path="a.txt", line=1, outdated=False, side="RIGHT", resolved=False, kind="LINE"):
+    return {"id": id, "subjectType": kind, "isResolved": resolved, "isOutdated": outdated, "path": path, "line": line, "startLine": None,
             "originalLine": line, "diffSide": side,
             "comments": {"nodes": [{"author": {"login": "bot"}, "body": b, "createdAt": "x"} for b in bodies]}}
 ALL = {
@@ -38,15 +38,32 @@ ALL = {
     "T5": th("T5", ["можно ли так"]), "T6": th("T6", ["поправь php"], path="x.php", line=2),
     "T7": th("T7", ["старое"], outdated=True), "T8": th("T8", ["про весь файл"], line=None),
     "T9": th("T9", ["удалённая строка"], side="LEFT"), "T11": th("T11", ["поправь"], path="док.txt"),
+    "F1": th("F1", ["<!-- pullwarden -->\n`a.txt:1`\n\nhttps://github.com/o/r/blob/%s/a.txt#L1\n\nтип" % os.environ.get("HEAD_SHA")], kind="FILE"),
+    "F20": th("F20", ["<!-- pullwarden -->\n`a.txt:20`\n\nhttps://github.com/o/r/blob/%s/a.txt#L17-L20\n\nтип" % os.environ.get("HEAD_SHA")], kind="FILE"),
+    "F0": th("F0", ["про файл целиком"], kind="FILE"),
 }
+def note(id, body, mine=True, hidden=False):
+    return {"id": id, "url": "https://x/pull/7#issuecomment-" + id, "body": body, "isMinimized": hidden, "viewerDidAuthor": mine}
+M = "<!-- pullwarden -->\n"
+NOTES = [note("N1", M + "### 🟡 Неблокирующее · внёс PR: нет теста"), note("N2", M + "### 🔴 Блокер · CI красный"),
+         note("N3", M + "### 🟡 уже отвечено"), note("N4", M + "### 🟡 скрыто", hidden=True), note("N5", M + "### 🟡 чужое", mine=False),
+         note("N6", M + "### Автоматическое ревью"), note("N7", "АВТО: not fixed.\n\nhttps://x/pull/7#issuecomment-N3")]
 if "reviewThreads" in q:
     ids = os.environ.get("THREADS", "T1,T2,T3,T4,T5,T6,T7,T8,T9").split(",")
     print(json.dumps({"data": {"repository": {"pullRequest": {
         "number": 7, "title": "PR 7", "state": "OPEN", "headRefName": "feature/x", "headRefOid": os.environ["HEAD_SHA"],
-        "isCrossRepository": False, "reviewThreads": {"nodes": [ALL[i] for i in ids]}}}}}))
+        "isCrossRepository": False, "comments": {"nodes": NOTES if os.environ.get("WITH_NOTES") else []},
+        "reviewThreads": {"nodes": [ALL[i] for i in ids]}}}}}))
 elif "state headRefOid" in q:
     print(json.dumps({"data": {"repository": {"pullRequest": {
-        "state": "MERGED" if os.environ.get("STALE") else "OPEN", "headRefOid": os.environ["HEAD_SHA"]}}}}))
+        "state": "MERGED" if os.environ.get("STALE") else "OPEN", "headRefOid": os.environ.get("NEW_SHA") or os.environ["HEAD_SHA"]}}}}))
+elif "minimizeComment" in q:
+    print(json.dumps({"data": {}}))
+elif "POST" in a:
+    body = json.load(open(a[a.index("--input") + 1]))["body"]
+    with open(os.environ["GH_LOG"], "a") as f:
+        f.write(json.dumps({"q": "note", "v": {"path": a[3], "b": body}}, ensure_ascii=False) + "\n")
+    print("https://x/new")
 elif "addPullRequestReviewThreadReply" in q:
     if v["t"] == os.environ.get("FAIL_REPLY"):
         print("HTTP 502", file=sys.stderr); sys.exit(1)
@@ -107,6 +124,9 @@ class FakeEngine:
                 "<<<THREAD T6 " + t6 + "\n<<<END>>>\n<<<THREAD T7 fixed>>>\nуже исправлено\n<<<END>>>\n"
                 "<<<THREAD T8 fixed>>>\nпоправил файл\n<<<END>>>\n<<<THREAD T9 fixed>>>\nубрал\n<<<END>>>\n"
                 "<<<THREAD T2 not_fixed>>>\nимя по правилам\n<<<END>>>\n<<<THREAD T5 question>>>\nкакой вариант?\n<<<END>>>\n"
+                "<<<THREAD F1 fixed>>>\nтип\n<<<END>>>\n<<<THREAD F20 fixed>>>\nтип\n<<<END>>>\n<<<THREAD F0 fixed>>>\nок\n<<<END>>>\n"
+                f"<<<THREAD N1 fixed>>>\nдобавил тест в {'other.txt' if m == 'outside' else 'никуда'}\n<<<END>>>\n"
+                "<<<THREAD N2 question>>>\nCI за автором\n<<<END>>>\n"
                 "<<<THREAD CHUZHOY fixed>>>\nне из списка\n<<<END>>>")
         return Result(text=text, cost=0.5)
 
@@ -186,7 +206,7 @@ class FixTest(unittest.TestCase):
         return {c["v"]["t"]: c["v"]["b"] for c in calls if c["q"].startswith("mutation") and "b" in c["v"]}
 
     def resolved(self, calls):
-        return [c["v"]["t"] for c in calls if c["q"].startswith("mutation") and "b" not in c["v"]]
+        return [c["v"]["t"] for c in calls if c["q"].startswith("mutation") and "t" in c["v"] and "b" not in c["v"]]
 
     def remote_head(self):
         return git("rev-parse", f"refs/heads/{BRANCH}", cwd=self.remote)
@@ -320,7 +340,59 @@ class FixTest(unittest.TestCase):
         self.assertIn("ветку обновили", report)
         calls, report = self.run_fix(STALE="1")
         self.assertEqual(self.remote_head(), self.base)
-        self.assertIn("PR изменился за время работы", report)
+        self.assertIn("PR закрыт за время работы", report)
+
+    def test_branch_updated_during_run_edits_move_onto_new_head(self):
+        new = git("rev-parse", "HEAD", cwd=self.author)  # автор добавил b.txt, правки агента — в a.txt
+        calls, report = self.run_fix(MOVE_REMOTE="1", NEW_SHA=new, THREADS="T1,T2")
+        self.assertIn("правки перенесены", report)
+        self.assertEqual(git("rev-parse", f"{self.remote_head()}^", cwd=self.remote), new)
+        self.assertEqual(git("show", f"{self.remote_head()}:a.txt", cwd=self.remote).splitlines()[0], "fixed")
+        self.assertEqual(git("show", f"{self.remote_head()}:b.txt", cwd=self.remote), "author")
+        self.assertEqual(self.resolved(calls), ["T1"])
+        self.assertIn("T2", self.replies(calls))
+
+    def test_branch_updated_in_same_file_nothing_is_published(self):
+        Path(self.author, "a.txt").write_text("автор переписал\n")
+        git("commit", "-qam", "same file", cwd=self.author)
+        new = git("rev-parse", "HEAD", cwd=self.author)
+        calls, report = self.run_fix(MOVE_REMOTE="1", NEW_SHA=new, THREADS="T1,T2")
+        self.assertIn("правки на новую версию не переносятся", report)
+        self.assertEqual(self.remote_head(), new)
+        self.assertFalse([c for c in calls if c["q"].startswith("mutation")])
+
+    def test_branch_updated_answer_about_changed_file_is_held(self):
+        Path(self.author, "a.txt").write_text("автор переписал\n")
+        git("commit", "-qam", "same file", cwd=self.author)
+        calls, report = self.run_fix("nochange", MOVE_REMOTE="1", NEW_SHA=git("rev-parse", "HEAD", cwd=self.author), THREADS="T2,T6")
+        self.assertEqual(list(self.replies(calls)), ["T6"])  # T2 — про a.txt, он уже другой
+        self.assertIn("файл изменился за время работы", report)
+
+    def test_file_thread_is_checked_by_lines_from_its_text(self):
+        calls, report = self.run_fix(THREADS="F1,F20,F0")
+        rep = self.replies(calls)
+        self.assertIn("fixed в", rep["F1"])
+        self.assertIn("правка не в строках треда", rep["F20"])  # правка в строке 1
+        self.assertIn("fixed в", rep["F0"])  # места нет: отвечаем, но не закрываем
+        self.assertEqual(self.resolved(calls), ["F1"])
+
+    def test_regular_comments_are_answered_and_hidden(self):
+        calls, report = self.run_fix("outside", WITH_NOTES="1", THREADS="T1")
+        self.assertIn("Запушен коммит", report)  # other.txt назван в ответе на N1
+        posts = [c["v"]["b"] for c in calls if c["q"] == "note"]
+        self.assertEqual(len(posts), 2)
+        self.assertTrue(posts[0].startswith("АВТО: fixed в ") and "issuecomment-N1" in posts[0])
+        self.assertTrue(posts[1].startswith("АВТО: нужен ответ автора") and "issuecomment-N2" in posts[1])
+        self.assertEqual([c["v"]["c"] for c in calls if "c" in c["v"]], ["N1"])
+        prompt = self.engine.prompts[0]
+        for other in ("N3", "N4", "N5", "N6", "N7"):  # отвечено, скрыто, чужое, общий комментарий, свой ответ
+            self.assertNotIn(f'"{other}"', prompt)
+
+    def test_regular_comment_fixed_without_named_file_is_a_question(self):
+        calls, report = self.run_fix(WITH_NOTES="1", THREADS="T1")
+        posts = [c["v"]["b"] for c in calls if c["q"] == "note"]
+        self.assertIn("изменённых под него файлов не назвал", posts[0])
+        self.assertEqual([c for c in calls if "c" in c["v"]], [])
 
     def test_empty_block_one_failed_reply_duplicates_cyrillic(self):
         calls, report = self.run_fix("swallow")

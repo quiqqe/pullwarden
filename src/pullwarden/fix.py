@@ -4,7 +4,8 @@
 Каждая защита закрывает случай, найденный на ревью:
 — worktree рядом с клоном, а не в нём: рабочую копию человека не трогаем; ветка — в свой ref, не в FETCH_HEAD;
 — git только с явными --git-dir/--work-tree, хуки и fsmonitor выключены: подменённый .git или хук из ветки не сработает;
-— симлинки ветки за пределы worktree — PR пропускается; head сверяется до модели и перед коммитом;
+— симлинки ветки за пределы worktree — PR пропускается; head сверяется до модели; обновили ветку за прогон —
+  правки переносятся на новую версию, если она не меняет те же файлы; иначе и при закрытом PR ничего не публикуется;
 — «fixed» без правки в строках треда превращается в вопрос; закрываются только сверенные треды;
 — правка файла без fixed-треда, добавленное подавление линтера, провал проверок — ничего не коммитится и не публикуется;
 — с посторонними файлами проверки не запускаются: имя файла от модели не станет опцией инструмента;
@@ -19,7 +20,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from . import blocks, engines, github, skills, util
-from .gitws import DIFF, PrLock, checkout, remove, sh, symlinks_outside, wgit, wt_root
+from .gitws import DIFF, PrLock, checkout, git_quiet, remove, sh, symlinks_outside, wgit, wt_root
 from .config import Repo
 from .engines import Mode, Policy
 from .review import state_dir
@@ -33,24 +34,65 @@ CO_AUTHOR = "Co-Authored-By: pullwarden <noreply@pullwarden.dev>"
 # last: 50 — чтобы последний элемент был последним сообщением треда
 THREADS = """query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) {
   pullRequest(number: $n) { number title state headRefName headRefOid isCrossRepository
-    reviewThreads(first: 100) { nodes { id isResolved isOutdated path line startLine originalLine diffSide
-      comments(last: 50) { nodes { author { login } body createdAt } } } } } } }"""
+    reviewThreads(first: 100) { nodes { id isResolved isOutdated path line startLine originalLine diffSide subjectType
+      comments(last: 50) { nodes { author { login } body createdAt } } } }
+    comments(last: 100) { nodes { id url body isMinimized viewerDidAuthor } } } } }"""
 STATE = "query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $n) { state headRefOid } } }"
 REPLY = "mutation($t: ID!, $b: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $t, body: $b}) { comment { url } } }"
 RESOLVE = "mutation($t: ID!) { resolveReviewThread(input: {threadId: $t}) { thread { isResolved } } }"
+# у обычного комментария кнопки Resolve нет, есть «скрыть как решённое»
+HIDE = "mutation($c: ID!) { minimizeComment(input: {subjectId: $c, classifier: RESOLVED}) { minimizedComment { isMinimized } } }"
+# место, которое pullwarden пишет в своём комментарии вне строк дифа: `путь:54-58` и ссылка на эту версию файла
+PLACE = re.compile(r"^`(?P<path>[^`\n]+):(?P<a>\d+)(?:-(?P<b>\d+))?`\s+https://github\.com/\S+/blob/(?P<sha>[0-9a-f]{40})/", re.M)
 
 
-def open_threads(pr: dict) -> list[dict]:
-    """Треды, которые не resolved и где последнее слово не за агентом."""
+def place(body: str) -> dict:
+    m = PLACE.search(body)
+    return {"path": m["path"], "start_line": int(m["a"]), "line": int(m["b"] or m["a"]), "sha": m["sha"]} if m else {}
+
+
+def open_notes(pr: dict, marker: str) -> list[dict]:
+    """Замечания pullwarden обычными комментариями PR: не скрытые и без нашего ответа (в ответе — ссылка на замечание).
+    Общий комментарий ревью и чужие комментарии — не замечания."""
+    mine = [c for c in pr["comments"]["nodes"] if c["viewerDidAuthor"]]
+    replies = "\n".join(c["body"] for c in mine if c["body"].startswith(PREFIXES))
+    out = []
+    for c in mine:
+        if c["isMinimized"] or not c["body"].startswith(marker) or re.search(re.escape(c["url"]) + r"(?!\d)", replies):
+            continue
+        text = c["body"].removeprefix(marker).strip()
+        where = place(text)
+        if not where and not text.startswith(("### 🔴", "### 🟡", "### 🔵")):
+            continue
+        out.append({"id": c["id"], "path": None, "line": None, "start_line": None, "sha": None, **where, "outdated": False,
+                    "side": "RIGHT", "note": c["url"], "comments": [{"author": "pullwarden", "body": text}]})
+    return out
+
+
+def open_threads(pr: dict, marker: str) -> list[dict]:
+    """Треды, которые не resolved и где последнее слово не за агентом, и замечания обычными комментариями."""
     out = []
     for t in pr["reviewThreads"]["nodes"]:
         comments = t["comments"]["nodes"]
         if t["isResolved"] or not comments or comments[-1]["body"].startswith(PREFIXES):
             continue
-        out.append({"id": t["id"], "path": t["path"], "line": t["line"] or t["originalLine"],
-                    "start_line": t["startLine"], "outdated": t["isOutdated"], "side": t.get("diffSide") or "RIGHT",
-                    "comments": [{"author": (c["author"] or {}).get("login", "?"), "body": c["body"]} for c in comments]})
-    return out
+        lines = {"line": t["line"] or t["originalLine"], "start_line": t["startLine"], "sha": None}
+        if t.get("subjectType") == "FILE":  # GitHub даёт треду на файл строку 1; настоящее место — в нашем тексте
+            lines = {"line": None, "start_line": None, "sha": None, **place(comments[0]["body"])}
+        out.append({"id": t["id"], **lines, "path": t["path"], "outdated": t["isOutdated"], "side": t.get("diffSide") or "RIGHT",
+                    "note": "", "comments": [{"author": (c["author"] or {}).get("login", "?"), "body": c["body"]} for c in comments]})
+    return out + open_notes(pr, marker)
+
+
+def label(t: dict) -> str:
+    if not t["path"]:
+        return t["comments"][0]["body"].splitlines()[0].lstrip("# ")[:100].replace("|", "/").replace("`", "'")
+    return f"{t['path']}:{t['line']}" if t["line"] else t["path"]
+
+
+def files_of(t: dict, text: str, touched: set[str]) -> set[str]:
+    """Файлы, к которым относится решение: файл треда, а у замечания без места — изменённые файлы, названные в ответе."""
+    return {t["path"]} if t["path"] else {f for f in touched if os.path.basename(f) in text}
 
 
 def extra(repo: Repo) -> str:
@@ -92,8 +134,23 @@ def window(t: dict) -> set[int]:
     return set(range((t["start_line"] or t["line"]) - 3, t["line"] + 4))
 
 
-def checkable(t: dict) -> bool:
-    return not t["outdated"] and t["line"] is not None and t["side"] != "LEFT"
+def checkable(ctx, t: dict) -> bool:
+    if t["outdated"] or t["line"] is None or t["side"] == "LEFT":
+        return False
+    # строки из нашего текста верны, пока файл с той версии не менялся
+    return not t["sha"] or wgit(ctx, "diff", "--quiet", t["sha"], "HEAD", "--", t["path"]).returncode == 0
+
+
+def follow(ctx, repo: Repo, branch: str, ref: str, head: str) -> tuple[str, set[str]] | None:
+    """Ветку обновили за прогон: переносит правки на новую версию. None — нельзя: новая версия меняет те же файлы (git
+    отказывается переключиться) или в ней симлинки наружу. Иначе (новый head, файлы, изменённые с прежнего)."""
+    sh(*git_quiet("fetch", "-q", "--no-write-fetch-head", f"https://github.com/{repo.name}.git", f"+refs/heads/{branch}:{ref}"),
+       cwd=repo.path, check=True)
+    new = sh(*git_quiet("rev-parse", ref), cwd=repo.path, check=True).stdout.strip()
+    if wgit(ctx, "checkout", "-q", "--detach", new).returncode != 0 or symlinks_outside(ctx):
+        return None
+    changed = wgit(ctx, "diff", "--name-only", "--no-renames", "-z", head, new, check=True).stdout
+    return new, set(changed.split("\0")) - {""}
 
 
 def run_checks(ctx, head: str, changed: list[tuple[str, bool]], checks: list[dict]) -> tuple[list[str], list[str]]:
@@ -169,7 +226,14 @@ def review_decisions(ctx, known, decisions, touched) -> set[str]:
         if st != "fixed":
             continue
         t = known[k]
-        if not checkable(t):
+        if not t["path"]:
+            if files_of(t, txt, touched):
+                resolve.add(k)
+            else:
+                decisions[k] = ("question", _t("Агент счёл замечание исправленным, но изменённых под него файлов не назвал, проверь вручную. "
+                                               "Пояснение агента: {}", txt.strip()))
+            continue
+        if not checkable(ctx, t):
             # outdated, на весь файл или на удалённые строки: строки не сверить — отвечаем, но не закрываем
             if t["path"] not in touched and not t["outdated"]:
                 decisions[k] = ("question", _t("Агент счёл замечание исправленным, но файл `{}` не изменён, проверь вручную. Пояснение "
@@ -195,7 +259,7 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
     if pr["state"] != "OPEN" or pr["isCrossRepository"]:
         out.append(_t("Пропущен: PR закрыт или из форка, пушить некуда."))
         return
-    threads = open_threads(pr)
+    threads = open_threads(pr, repo.marker)
     if not threads:
         out.append(_t("Нерешённых тредов без ответа агента нет."))
         return
@@ -224,6 +288,21 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
         r = engines.get(repo.engine).run(prompt(pr, threads, wt, repo), Policy(Mode.FIX, wt), model=repo.model, raw_path=str(raw))
         res["cost"] = r.cost
         known = {t["id"]: t for t in threads}
+        rejected, moved = False, set()
+        if not dry:
+            now_pr = github.graphql(STATE, owner=owner, name=name, n=n)["repository"]["pullRequest"]
+            if now_pr["state"] != "OPEN":
+                rejected = True
+                out.append(_t("**PR закрыт за время работы** ({}): ничего не запушено и не опубликовано. Диф: `{}`.", now_pr['state'], diff_path))
+            elif now_pr["headRefOid"] != head:
+                new = follow(ctx, repo, pr["headRefName"], ref, head)
+                if new:
+                    out.append(_t("Ветку обновили за время работы ({} → {}): правки перенесены на новую версию.", head[:10], new[0][:10]))
+                    head, moved = new
+                else:
+                    rejected = True
+                    out.append(_t("**Ветку обновили за время работы** (head {}), и правки на новую версию не переносятся: ничего не запушено "
+                                  "и не опубликовано. Диф: `{}`.", now_pr['headRefOid'][:10], diff_path))
         decisions = {k: v for k, v in blocks.parse(r.text).threads.items() if k in known}
         missing = [t for t in threads if t["id"] not in decisions]
         changed = changed_files(ctx)
@@ -234,7 +313,7 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
             diff_path.write_text(diff, encoding="utf-8")
         resolve = review_decisions(ctx, known, decisions, touched)
         fixed = [k for k, (st, _) in decisions.items() if st == "fixed"]
-        thread_files = {known[k]["path"] for k in fixed}
+        thread_files = set().union(*(files_of(known[k], decisions[k][1], touched) for k in fixed))
         violations, failures = [], []
         if diff and not fixed:
             violations.append(_t("модель изменила файлы, но ни один тред не подтверждён как fixed: правки не коммитятся"))
@@ -250,16 +329,10 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
                 v, failures = run_checks(ctx, head, changed, repo.checks)
                 violations += v
         problems = violations + failures
-        sha, rejected = "", False
-        if not dry and not problems:
-            now_pr = github.graphql(STATE, owner=owner, name=name, n=n)["repository"]["pullRequest"]
-            if now_pr["state"] != "OPEN" or now_pr["headRefOid"] != head:
-                rejected = True
-                out.append(_t("**PR изменился за время работы** ({}, head {}): ничего не запушено и не опубликовано. "
-                              "Диф: `{}`.", now_pr['state'], now_pr['headRefOid'][:10], diff_path))
+        sha = ""
         if diff and fixed and not problems and not dry and not rejected:
             wgit(ctx, "add", "-A", check=True)
-            body = "\n".join(f"- {known[k]['path']}:{known[k]['line']} — {first_line(decisions[k][1])}" for k in fixed)
+            body = "\n".join(f"- {label(known[k])} — {first_line(decisions[k][1])}" for k in fixed)
             wgit(ctx, "commit", "-q", "-F", "-", check=True, inp=_t("АВТО: правки по комментариям ревью\n\n{}\n\n{}\n", body, CO_AUTHOR))
             sha = wgit(ctx, "rev-parse", "HEAD", check=True).stdout.strip()
             pushed = wgit(ctx, "push", "-q", f"https://github.com/{repo.name}.git", f"HEAD:refs/heads/{pr['headRefName']}")
@@ -278,26 +351,31 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
         out += ["", _t("| Тред | Решение | Ответ |"), "|---|---|---|"]
         for k, (st, txt) in decisions.items():
             t = known[k]
-            text = reply_text(st, txt, sha if st == "fixed" and t["path"] in touched else "")
+            text = reply_text(st, txt, sha if st == "fixed" and files_of(t, txt, touched) & touched else "")
             word = st
             if dry:
                 word += _t(" (запись выключена)")
             elif rejected:
                 word += _t(" (не опубликован)")
+            elif t["path"] in moved:
+                word += _t(" (не опубликован: файл изменился за время работы, перезапусти)")
             elif problems:
                 word += _t(" (не опубликован: проверки)")
             else:
                 try:
-                    url = github.graphql(REPLY, t=k, b=text)["addPullRequestReviewThreadReply"]["comment"]["url"]
+                    if t["note"]:
+                        url = github.post_json(f"repos/{repo.name}/issues/{n}/comments", {"body": f"{text}\n\n{t['note']}\n"})
+                    else:
+                        url = github.graphql(REPLY, t=k, b=text)["addPullRequestReviewThreadReply"]["comment"]["url"]
                     word += _t(" [ответ]({})", url)
                     if k in resolve:
-                        github.graphql(RESOLVE, t=k)
+                        github.graphql(HIDE, c=k) if t["note"] else github.graphql(RESOLVE, t=k)
                         word += ", resolved"
                 except Exception as e:
                     word += _t(" **ошибка публикации:** {}", str(e)[:150])
-            out.append(f"| `{t['path']}:{t['line']}` | {word} | {text.replace(chr(10), ' ').replace('|', '/')} |")
+            out.append(f"| `{label(t)}` | {word} | {text.replace(chr(10), ' ').replace('|', '/')} |")
         for t in missing:
-            out.append(_t("| `{}:{}` | модель не дала решения | — |", t['path'], t['line']))
+            out.append(_t("| `{}` | модель не дала решения | — |", label(t)))
         if diff:
             out += ["", _t("<details><summary>Диф</summary>"), "", "```diff", diff.rstrip(), "```", "</details>"]
         out.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res['cost'], raw))

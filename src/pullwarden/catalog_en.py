@@ -187,16 +187,24 @@ EN = {
         "Diff saved: `{}`.",
     " (запись выключена)":
         " (writes are off)",
-    "| `{}:{}` | модель не дала решения | — |":
-        "| `{}:{}` | the model gave no decision | — |",
+    "| `{}` | модель не дала решения | — |":
+        "| `{}` | the model gave no decision | — |",
     "<details><summary>Диф</summary>":
         "<details><summary>Diff</summary>",
     "Агент счёл замечание исправленным, но файл `{}` не изменён, проверь вручную. Пояснение агента: {}":
         "The agent considers this fixed, but the file `{}` was not changed, please check by hand. Agent's note: {}",
     "Пропущен: в ветке симлинки за пределы worktree: ":
         "Skipped: the branch has symlinks pointing outside the worktree: ",
-    "**PR изменился за время работы** ({}, head {}): ничего не запушено и не опубликовано. Диф: `{}`.":
-        "**The PR changed during the work** ({}, head {}): nothing was pushed or published. Diff: `{}`.",
+    "**PR закрыт за время работы** ({}): ничего не запушено и не опубликовано. Диф: `{}`.":
+        "**The PR was closed during the work** ({}): nothing was pushed or published. Diff: `{}`.",
+    "Ветку обновили за время работы ({} → {}): правки перенесены на новую версию.":
+        "The branch was updated during the work ({} → {}): the edits were moved onto the new version.",
+    "**Ветку обновили за время работы** (head {}), и правки на новую версию не переносятся: ничего не запушено и не опубликовано. Диф: `{}`.":
+        "**The branch was updated during the work** (head {}) and the edits cannot be moved onto the new version: nothing was pushed or published. Diff: `{}`.",
+    " (не опубликован: файл изменился за время работы, перезапусти)":
+        " (not published: the file changed during the work, run again)",
+    "Агент счёл замечание исправленным, но изменённых под него файлов не назвал, проверь вручную. Пояснение агента: {}":
+        "The agent considers the comment fixed but named no files changed for it, check manually. The agent's explanation: {}",
     "АВТО: правки по комментариям ревью\n\n{}\n\n{}\n":
         "AUTO: address review comments\n\n{}\n\n{}\n",
     "**Пуш отклонён**, ответы не опубликованы: {}":

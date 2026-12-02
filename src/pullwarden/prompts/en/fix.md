@@ -8,6 +8,7 @@ Decide one of three for each thread:
 - fixed: the comment is right by the code and the rules: fix it minimally, exactly what is asked, without extra refactoring,
   in the file of the thread and on its lines. Editing a file without
   a fixed thread blocks the commit of all edits of the PR. Do not turn checks off (phpcs:ignore, eslint-disable, noqa, etc.).
+  For a comment without path (a regular PR comment) edit what it asks for and name the changed files in the reply.
   If it is already fixed in the branch (the thread is outdated and there is no problem), it is also fixed, change nothing.
 - not_fixed: the comment is wrong or does not apply. Explain the reason concretely, referring to the code or a rule.
 - question: the author has to decide: business logic, a choice between options, unclear what is wanted. Do not guess.

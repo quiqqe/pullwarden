@@ -120,7 +120,7 @@ class EnglishTextsTest(English):
         self.assertEqual(fix.reply_text("fixed", "done", "abcdef1234567"), "AUTO: fixed in abcdef1234. done")
         for body in ("АВТО: fixed. x", "AUTO: fixed. x"):
             thread = {"isResolved": False, "comments": {"nodes": [{"author": None, "body": body}]}}
-            self.assertEqual(fix.open_threads({"reviewThreads": {"nodes": [thread]}}), [])
+            self.assertEqual(fix.open_threads({"reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}}, "m"), [])
 
     def test_example_config_loads_in_both_languages(self):
         for code in i18n.LANGS:
