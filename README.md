@@ -153,7 +153,7 @@ Uninstalling keeps your config, reports and cache:
 
 </details>
 
-## 🕹️ Usage
+## 🎮 Usage
 
 | Command | What it does |
 |---|---|
@@ -182,7 +182,7 @@ costs money.
 Tested on macOS. `fix` has been run end to end against a local git remote; with the OpenCode engine it has not been run on
 GitHub.
 
-## ⚙️ Configuration
+## 🔧 Configuration
 
 Everything is in the menu. The file is plain TOML, and an unknown key is an error:
 
@@ -365,7 +365,7 @@ Through OpenCode: anything `opencode models` lists is available in the menu.
 Set `marker` to the invisible mark that bot put at the start of its comments. pullwarden recognises one marker at a time.
 </details>
 
-## 🗺️ Roadmap
+## 🚧 Roadmap
 
 - [ ] English interface and prompts
 - [ ] Skip a review when only the base branch was merged in
