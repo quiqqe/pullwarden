@@ -1,0 +1,9 @@
+
+[[repo]]
+name = "owner/repo"                  # репозиторий на GitHub
+path = "~/projects/repo"             # локальный клон
+engine = "claude"                    # claude | opencode | codex
+model = ""                           # пусто — модель движка по умолчанию
+label = ""                           # брать только PR с этим лейблом
+rules = ["CLAUDE.md", "AGENTS.md"]   # файлы правил репо, путь от корня клона
+comment = true                       # false — ничего не писать в GitHub, только отчёт

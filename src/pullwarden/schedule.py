@@ -9,6 +9,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
+from .i18n import _t
 
 LABEL = "dev.pullwarden.review"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -26,14 +27,14 @@ class Plan:
 def _hm(time: str) -> tuple[int, int]:
     m = re.fullmatch(r"(\d{1,2}):(\d{2})", time or "")
     if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
-        raise ValueError(f"время расписания «{time}» — нужно ЧЧ:ММ")
+        raise ValueError(_t("время расписания «{}» — нужно ЧЧ:ММ", time))
     return int(m.group(1)), int(m.group(2))
 
 
 def _days(days: list[str]) -> list[str]:
     bad = [d for d in days if d not in DAYS]
     if bad or not days:
-        raise ValueError(f"дни расписания: {days}; можно {DAYS}")
+        raise ValueError(_t("дни расписания: {}; можно {}", days, DAYS))
     return [d for d in DAYS if d in days]
 
 
@@ -66,24 +67,10 @@ def systemd(cmd: list[str], time: str, days: list[str], home: Path) -> Plan:
     h, m = _hm(time)
     unit = home / ".config/systemd/user"
     on = ",".join(d.capitalize() for d in _days(days))
-    service = f"""[Unit]
-Description=pullwarden: ревью PR
-
-[Service]
-Type=oneshot
-ExecStart={shlex.join(cmd)}
-Environment=PATH={os.environ.get('PATH', '')}
-"""
-    timer = f"""[Unit]
-Description=pullwarden: ревью PR по расписанию
-
-[Timer]
-OnCalendar={on} *-*-* {h:02d}:{m:02d}:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-"""
+    service = _t("[Unit]\nDescription=pullwarden: ревью PR\n\n[Service]\nType=oneshot\nExecStart={}\n"
+                 "Environment=PATH={}\n", shlex.join(cmd), os.environ.get('PATH', ''))
+    timer = _t("[Unit]\nDescription=pullwarden: ревью PR по расписанию\n\n[Timer]\nOnCalendar={} *-*-* "
+               "{:02d}:{:02d}:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n", on, h, m)
     return Plan("systemd", {unit / "pullwarden.service": service, unit / "pullwarden.timer": timer},
                 [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", "pullwarden.timer"]],
                 [["systemctl", "--user", "disable", "--now", "pullwarden.timer"]],
@@ -141,26 +128,26 @@ def install(cmd: list[str], time: str, days: list[str]) -> str:
     p = plan(cmd, time, days)
     if p.kind == "cron":
         _crontab(lambda lines: lines + [cron_line(cmd, time, days)])
-        return "cron: строка добавлена в crontab"
+        return _t("cron: строка добавлена в crontab")
     for path, body in p.files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(body, encoding="utf-8")
     for c in p.commands:
         r = subprocess.run(c, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode != 0 and "bootout" not in c and c[0] != "mkdir":  # снять несуществующую задачу — норма
-            raise RuntimeError(f"{p.kind}: `{' '.join(c)}` не прошла: {(r.stderr or r.stdout).strip()[:300]}"
-                               + ("\nвозможно, нет пользовательской шины systemd (ssh/WSL): `loginctl enable-linger`"
+            raise RuntimeError(_t("{}: `{}` не прошла: {}", p.kind, ' '.join(c), (r.stderr or r.stdout).strip()[:300])
+                               + (_t("\nвозможно, нет пользовательской шины systemd (ssh/WSL): `loginctl enable-linger`")
                                   if p.kind == "systemd" else ""))
-    return f"{p.kind}: установлено " + ", ".join(str(x) for x in p.files) if p.files else f"{p.kind}: установлено"
+    return _t("{}: установлено ", p.kind) + ", ".join(str(x) for x in p.files) if p.files else _t("{}: установлено", p.kind)
 
 
 def remove() -> str:
     p = plan(["true"], "00:00", ["mon"])
     if p.kind == "cron":
         _crontab(lambda lines: lines)
-        return "cron: строка удалена"
+        return _t("cron: строка удалена")
     for c in p.remove:
         subprocess.run(c, capture_output=True, text=True, encoding="utf-8", errors="replace")
     for f in p.remove_files:
         f.unlink(missing_ok=True)
-    return f"{p.kind}: снято"
+    return _t("{}: снято", p.kind)

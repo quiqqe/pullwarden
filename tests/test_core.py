@@ -20,7 +20,7 @@ class ConfigTest(unittest.TestCase):
         return p
 
     def test_example_is_valid(self):
-        cfg = config.load(self.write(config.EXAMPLE))
+        cfg = config.load(self.write(config.example()))
         self.assertEqual(cfg.repos[0].name, "owner/repo")
         self.assertEqual(cfg.repos[0].path, str(Path("~/projects/repo").expanduser()))
         self.assertEqual(cfg.schedule.time, "12:00")

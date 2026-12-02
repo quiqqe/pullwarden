@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import SUMMARY_BASH, Engine, Mode, Policy, Result
 from ._proc import stream
+from ..i18n import _t
 
 SHADOW = (".opencode", "opencode.json", "opencode.jsonc")
 
@@ -131,7 +132,7 @@ class OpenCode(Engine):
             try:
                 code = stream(cmd, policy.workdir, self.env(policy), None, raw_path, timeout, on_event)
             except _Limit:
-                res.error = f"превышен лимит субагентов ({policy.subagents}): {', '.join(res.subagents)}"
+                res.error = _t("превышен лимит субагентов ({}): {}", policy.subagents, ', '.join(res.subagents))
                 code = 0
         finally:
             for name in moved:
@@ -139,5 +140,5 @@ class OpenCode(Engine):
             shutil.rmtree(hidden, ignore_errors=True)
         res.text = "".join(parts)
         if code and not res.text:
-            raise RuntimeError(f"opencode завершился с кодом {code} без ответа")
+            raise RuntimeError(_t("opencode завершился с кодом {} без ответа", code))
         return res

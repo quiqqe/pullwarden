@@ -1,0 +1,24 @@
+# Конфиг pullwarden. Документация: README.md в репозитории pullwarden.
+
+[ui]
+language = "ru"                      # en | ru: меню, сообщения, промпты и комментарии в PR
+
+[schedule]
+time = "12:00"                       # ежедневный прогон ревью; пусто — без расписания
+days = ["mon", "tue", "wed", "thu", "fri", "sat"]
+weekly_day = "mon"                   # в этот день полный прогон добавляет недельные метрики
+
+[team]                               # для сводки и метрик; можно не заполнять
+me = ""                              # твой логин GitHub
+devs = []
+bots = []                            # чьи ревью и PR в метриках не считаются
+people = []                          # [{github = "login", tracker = "login", name = "Имя"}]
+
+[tracker]                            # трекер задач в полном прогоне, через MCP, только чтение
+kind = "none"                        # none — нет трекера; youtrack; mcp — любой другой (Jira, своя CRM…)
+# name = "youtrack"                  # имя MCP-сервера
+# url = "https://<домен>/mcp"
+# token_cmd = ["op", "read", "op://vault/tracker/token"]   # команда, печатающая токен
+# project = ""
+# stuck_days = 3
+# для kind = "mcp": read_tools = ["search", "get_issue"], prompt_file = "~/pullwarden/jira.md"

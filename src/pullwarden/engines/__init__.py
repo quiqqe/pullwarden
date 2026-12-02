@@ -6,6 +6,7 @@
 import time
 from dataclasses import dataclass, field
 from enum import Enum
+from ..i18n import _t
 
 
 class Mode(Enum):
@@ -69,7 +70,7 @@ def get(name: str) -> Engine:
     from .opencode import OpenCode
     engines = {e.name: e for e in (Claude(), OpenCode(), Codex())}
     if name not in engines:
-        raise ValueError(f"движок «{name}» не поддерживается, есть: {', '.join(engines)}")
+        raise ValueError(_t("движок «{}» не поддерживается, есть: {}", name, ', '.join(engines)))
     return engines[name]
 
 
@@ -98,5 +99,5 @@ def run_retry(engine: Engine, prompt: str, policy: Policy, model: str = "", raw_
         else:
             if attempt == 2 or not transient(error):
                 return res
-        note(f"сбой сервера модели, повтор через {RETRY_PAUSE} с: {error[:160]}")
+        note(_t("сбой сервера модели, повтор через {} с: {}", RETRY_PAUSE, error[:160]))
         time.sleep(RETRY_PAUSE)

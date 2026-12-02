@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 966" role="img" aria-label="pullwarden terminal menu"><rect width="900" height="966" rx="14" fill="#141a2e"/><rect width="900" height="40" rx="14" fill="#1d2542"/><rect y="26" width="900" height="14" fill="#1d2542"/>
+<circle cx="24" cy="20" r="6.5" fill="#ff5f57"/><circle cx="46" cy="20" r="6.5" fill="#febc2e"/><circle cx="68" cy="20" r="6.5" fill="#28c840"/>
+<text x="450.0" y="25" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" fill="#8c97c4">pullwarden</text><g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14.5">
+<text x="22" y="66" font-weight="700" fill="#f2f4ff">pullwarden: ↑↓ choose, Enter/space change or run, q quit</text>
+<text x="22" y="90" fill="#5fd7e6">── Run ─────────────────────────────────────</text>
+<text x="40" y="114" fill="#d8def8">Full run now (review, tracker, summary)</text>
+<rect x="14" y="121" width="872" height="24" rx="4" fill="#dfe4ff"/>
+<text x="40" y="138" fill="#141a2e">Choose PRs and review</text>
+<text x="40" y="162" fill="#d8def8">Choose PRs and fix comments</text>
+<text x="40" y="186" fill="#d8def8">Choose PRs and fix comments (dry run)</text>
+<text x="40" y="210" fill="#d8def8">Follow the run</text>
+<text x="40" y="234" fill="#d8def8">Open the latest report</text>
+<text x="40" y="258" fill="#d8def8">Show the summary prompt</text>
+<text x="40" y="282" fill="#d8def8">Check the environment</text>
+<text x="40" y="306" fill="#d8def8">Install the schedule</text>
+<text x="40" y="330" fill="#d8def8">Remove the schedule</text>
+<text x="22" y="354" fill="#5fd7e6">── Interface ───────────────────────────────</text>
+<text x="40" y="378" fill="#d8def8">Язык / Language</text>
+<text x="470" y="378" fill="#a9e3a1">en</text>
+<text x="22" y="402" fill="#5fd7e6">── Schedule ────────────────────────────────</text>
+<text x="40" y="426" fill="#d8def8">Scheduled run time</text>
+<text x="470" y="426" fill="#a9e3a1">12:00</text>
+<text x="40" y="450" fill="#d8def8">Run days</text>
+<text x="470" y="450" fill="#a9e3a1">mon, tue, wed, thu, fri, sat</text>
+<text x="40" y="474" fill="#d8def8">Weekly metrics day</text>
+<text x="470" y="474" fill="#a9e3a1">mon</text>
+<text x="22" y="498" fill="#5fd7e6">── Team (for the summary and metrics) ──────</text>
+<text x="40" y="522" fill="#d8def8">me (GitHub login)</text>
+<text x="470" y="522" fill="#a9e3a1">octocat</text>
+<text x="40" y="546" fill="#d8def8">senior</text>
+<text x="470" y="546" fill="#7e89b5">— not set</text>
+<text x="40" y="570" fill="#d8def8">developers</text>
+<text x="470" y="570" fill="#a9e3a1">alice, bob</text>
+<text x="40" y="594" fill="#d8def8">bots (not counted in metrics)</text>
+<text x="470" y="594" fill="#7e89b5">— none</text>
+<text x="40" y="618" fill="#d8def8">tracker logins and names</text>
+<text x="470" y="618" fill="#7e89b5">— not set</text>
+<text x="22" y="642" fill="#5fd7e6">── Issue tracker ───────────────────────────</text>
+<text x="40" y="666" fill="#d8def8">issue tracker</text>
+<text x="470" y="666" fill="#a9e3a1">youtrack</text>
+<text x="40" y="690" fill="#d8def8">tracker server (MCP from the engine settings)</text>
+<text x="470" y="690" fill="#a9e3a1">youtrack</text>
+<text x="40" y="714" fill="#d8def8">project</text>
+<text x="470" y="714" fill="#a9e3a1">PROJ</text>
+<text x="40" y="738" fill="#d8def8">an issue is &quot;stuck&quot; after, days</text>
+<text x="470" y="738" fill="#a9e3a1">3</text>
+<text x="40" y="762" fill="#d8def8">issue statuses and fields (optional)</text>
+<text x="470" y="762" fill="#7e89b5">— not set</text>
+<text x="22" y="786" fill="#5fd7e6">── Repository acme/shop ────────────────────</text>
+<text x="40" y="810" fill="#d8def8">GitHub repository (owner/name)</text>
+<text x="470" y="810" fill="#a9e3a1">acme/shop</text>
+<text x="40" y="834" fill="#d8def8">local clone</text>
+<text x="470" y="834" fill="#a9e3a1">/code/shop</text>
+<text x="40" y="858" fill="#d8def8">engine</text>
+<text x="470" y="858" fill="#a9e3a1">claude</text>
+<text x="40" y="882" fill="#d8def8">model</text>
+<text x="470" y="882" fill="#a9e3a1">opus</text>
+<text x="40" y="906" fill="#d8def8">only PRs with label</text>
+<text x="470" y="906" fill="#7e89b5">— not set</text>
+<text x="40" y="930" fill="#d8def8">PR status labels</text>
+<text x="470" y="930" fill="#a9e3a1">In review, Changes needed, Ready</text>
+</g></svg>

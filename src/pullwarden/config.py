@@ -6,7 +6,11 @@ import os
 import sys
 import tomllib
 from dataclasses import dataclass, field
+from importlib.resources import files
 from pathlib import Path
+
+from . import i18n
+from .i18n import _t
 
 ENGINES = ("claude", "opencode", "codex")
 # подавления линтеров и статанализа: правка «тут ругается phpcs» не должна чиниться выключением проверки
@@ -95,12 +99,18 @@ class Tracker:
 
 
 @dataclass
+class Ui:
+    language: str = i18n.DEFAULT   # en | ru: меню, сообщения, промпты и комментарии в PR
+
+
+@dataclass
 class Config:
     repos: list[Repo]
     schedule: Schedule
     path: Path
     team: Team = field(default_factory=Team)
     tracker: Tracker = field(default_factory=Tracker)
+    ui: Ui = field(default_factory=Ui)
     text: str = ""                 # исходный текст конфига: целиком уходит в промпт сводки
 
 
@@ -126,32 +136,32 @@ def check_types(cls, raw: dict, where: str) -> None:
         if origin is list:
             item = args[0] if args else object
             ok = isinstance(value, list) and all(isinstance(x, typing.get_origin(item) or item) for x in value)
-            name = "список строк" if item is str else "список таблиц" if (typing.get_origin(item) or item) is dict else "список"
+            name = _t("список строк") if item is str else _t("список таблиц") if (typing.get_origin(item) or item) is dict else _t("список")
         else:
             ok = isinstance(value, want) and not (want is int and isinstance(value, bool))
-            name = _TYPES.get(want, str(want))
+            name = _t(_TYPES.get(want, str(want)))
         if not ok:
-            raise ValueError(f"{where}: {key} = {value!r} — нужен {name}")
+            raise ValueError(_t("{}: {} = {!r} — нужен {}", where, key, value, name))
 
 
 def _repo(raw: dict, where: str) -> Repo:
     unknown = set(raw) - set(Repo.__dataclass_fields__)
     if unknown:
-        raise ValueError(f"{where}: неизвестные ключи {sorted(unknown)}")
+        raise ValueError(_t("{}: неизвестные ключи {}", where, sorted(unknown)))
     for key in ("name", "path"):
         if not raw.get(key):
-            raise ValueError(f"{where}: нужен ключ {key}")
+            raise ValueError(_t("{}: нужен ключ {}", where, key))
     if "/" not in raw["name"]:
-        raise ValueError(f"{where}: name должен быть owner/name, а не «{raw['name']}»")
+        raise ValueError(_t("{}: name должен быть owner/name, а не «{}»", where, raw['name']))
     check_types(Repo, raw, where)
     for i, chk in enumerate(raw.get("checks", [])):
         if not (isinstance(chk.get("cmd"), list) and chk["cmd"] and all(isinstance(x, str) for x in chk["cmd"])):
-            raise ValueError(f"{where}: checks[{i}].cmd — нужен непустой список строк, например [\"php\", \"-l\", \"{{file}}\"]")
+            raise ValueError(_t("{}: checks[{}].cmd — нужен непустой список строк, например [\"php\", \"-l\", \"{{file}}\"]", where, i))
     repo = Repo(**raw)
     if repo.subagents < 0:
-        raise ValueError(f"{where}: subagents не может быть меньше 0")
+        raise ValueError(_t("{}: subagents не может быть меньше 0", where))
     if repo.engine not in ENGINES:
-        raise ValueError(f"{where}: engine «{repo.engine}» не поддерживается, есть: {', '.join(ENGINES)}")
+        raise ValueError(_t("{}: engine «{}» не поддерживается, есть: {}", where, repo.engine, ', '.join(ENGINES)))
     repo.path = str(Path(repo.path).expanduser())
     return repo
 
@@ -160,58 +170,34 @@ def load(path: Path | None = None, need_repos: bool = True) -> Config:
     """need_repos=False — для меню: репозитории добавляются в нём же."""
     path = path or config_path()
     if not path.exists():
-        raise FileNotFoundError(f"конфига нет: {path}. Создать пример: pullwarden config init")
+        raise FileNotFoundError(_t("конфига нет: {}. Создать пример: pullwarden config init", path))
     data = tomllib.loads(path.read_text(encoding="utf-8"))
+    language = (data.get("ui") or {}).get("language", i18n.DEFAULT) if isinstance(data.get("ui", {}), dict) else i18n.DEFAULT
+    if language in i18n.LANGS:  # до проверок: об ошибке конфига — уже на языке человека
+        i18n.set_lang(language)
     repos = [_repo(r, f"{path}: repo[{i}]") for i, r in enumerate(data.get("repo", []))]
     if not repos and need_repos:
-        raise ValueError(f"{path}: нужен хотя бы один [[repo]]")
+        raise ValueError(_t("{}: нужен хотя бы один [[repo]]", path))
     names = [r.name for r in repos]
     if len(set(names)) != len(names):
-        raise ValueError(f"{path}: репозиторий указан дважды")
+        raise ValueError(_t("{}: репозиторий указан дважды", path))
     sections = {}
-    for key, cls in (("schedule", Schedule), ("team", Team), ("tracker", Tracker)):
+    for key, cls in (("ui", Ui), ("schedule", Schedule), ("team", Team), ("tracker", Tracker)):
         raw = data.get(key, {})
         unknown = set(raw) - set(cls.__dataclass_fields__)
         if unknown:
-            raise ValueError(f"{path}: [{key}] неизвестные ключи {sorted(unknown)}")
+            raise ValueError(_t("{}: [{}] неизвестные ключи {}", path, key, sorted(unknown)))
         check_types(cls, raw, f"{path}: [{key}]")
         sections[key] = cls(**raw)
+    if sections["ui"].language not in i18n.LANGS:
+        raise ValueError(_t("{}: [ui] language «{}» — можно {}", path, sections['ui'].language, ', '.join(i18n.LANGS)))
     t = sections["tracker"]
     if t.kind not in TRACKERS:
-        raise ValueError(f"{path}: [tracker] kind «{t.kind}» — можно {', '.join(TRACKERS)}")
+        raise ValueError(_t("{}: [tracker] kind «{}» — можно {}", path, t.kind, ', '.join(TRACKERS)))
     return Config(repos=repos, path=path, text=path.read_text(encoding="utf-8"), **sections)
 
 
-EXAMPLE_BASE = """# Конфиг pullwarden. Документация: README.md в репозитории pullwarden.
-
-[schedule]
-time = "12:00"                       # ежедневный прогон ревью; пусто — без расписания
-days = ["mon", "tue", "wed", "thu", "fri", "sat"]
-weekly_day = "mon"                   # в этот день полный прогон добавляет недельные метрики
-
-[team]                               # для сводки и метрик; можно не заполнять
-me = ""                              # твой логин GitHub
-devs = []
-bots = []                            # чьи ревью и PR в метриках не считаются
-people = []                          # [{github = "login", tracker = "login", name = "Имя"}]
-
-[tracker]                            # трекер задач в полном прогоне, через MCP, только чтение
-kind = "none"                        # none — нет трекера; youtrack; mcp — любой другой (Jira, своя CRM…)
-# name = "youtrack"                  # имя MCP-сервера
-# url = "https://<домен>/mcp"
-# token_cmd = ["op", "read", "op://vault/tracker/token"]   # команда, печатающая токен
-# project = ""
-# stuck_days = 3
-# для kind = "mcp": read_tools = ["search", "get_issue"], prompt_file = "~/pullwarden/jira.md"
-"""
-EXAMPLE_REPO = """
-[[repo]]
-name = "owner/repo"                  # репозиторий на GitHub
-path = "~/projects/repo"             # локальный клон
-engine = "claude"                    # claude | opencode | codex
-model = ""                           # пусто — модель движка по умолчанию
-label = ""                           # брать только PR с этим лейблом
-rules = ["CLAUDE.md", "AGENTS.md"]   # файлы правил репо, путь от корня клона
-comment = true                       # false — ничего не писать в GitHub, только отчёт
-"""
-EXAMPLE = EXAMPLE_BASE + EXAMPLE_REPO
+def example(with_repo: bool = True) -> str:
+    """Пример конфига на текущем языке; без репозитория — для меню, там он добавляется."""
+    folder = files("pullwarden").joinpath(f"prompts/{i18n.lang()}")
+    return "".join(folder.joinpath(f).read_text(encoding="utf-8") for f in ["config.toml"] + (["config-repo.toml"] if with_repo else []))

@@ -3,6 +3,7 @@
 import json
 import re
 import tomllib
+from .i18n import _t
 
 HEADER = re.compile(r"^\s*\[(\[)?\s*([\w.-]+)\s*\]?\]\s*(#.*)?$")
 BARE = re.compile(r"[A-Za-z0-9_-]+")
@@ -40,7 +41,7 @@ def _value_end(lines: list[str], i: int, col: int) -> tuple[int, str]:
                 continue
             tail = text[cut:]
             return last, (" " * (len(text[:cut]) - len(text[:cut].rstrip())) + tail.rstrip()) if tail.strip() else ""
-    raise ValueError(f"не разобрать значение в строке {i + 1}")
+    raise ValueError(_t("не разобрать значение в строке {}", i + 1))
 
 
 def dump(value) -> str:
@@ -54,7 +55,7 @@ def dump(value) -> str:
         return "[" + ", ".join(dump(x) for x in value) + "]"
     if isinstance(value, dict):  # inline-таблица: people, statuses
         return "{" + ", ".join(f"{k if BARE.fullmatch(k) else dump(k)} = {dump(v)}" for k, v in value.items()) + "}"
-    raise TypeError(f"значение {value!r} не поддерживается редактором")
+    raise TypeError(_t("значение {!r} не поддерживается редактором", value))
 
 
 def get(text: str, section: str, key: str, index: int = -1):

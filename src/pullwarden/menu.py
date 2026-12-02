@@ -19,6 +19,8 @@ from importlib.resources import files
 from pathlib import Path
 
 from . import config, github, hostenv, skills, tomledit
+from . import i18n
+from .i18n import _t
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 ACTIONS = [
@@ -141,6 +143,7 @@ def all_statuses(cfg, r) -> list[str]:
 
 # (подпись, секция, ключ, вид). Виды: bool, int, str, path, cmd, time, people,
 # ("choice", варианты) — по кругу; ("pick", варианты) — один из списка; ("multi", варианты) — галочки.
+UI = [("Язык / Language", "ui", "language", ("choice", lambda cfg, r: list(i18n.LANGS)))]
 GLOBAL = [
     ("Время запуска по расписанию", "schedule", "time", "time"),
     ("Дни запуска", "schedule", "days", ("multi", lambda cfg, r: DAYS)),
@@ -193,24 +196,24 @@ PER_REPO = [
 
 def shown(kind, value) -> str:
     if kind == "plugins":
-        return ", ".join(v.split("@")[0] for v in value) if value else "— никаких"
+        return ", ".join(v.split("@")[0] for v in value) if value else _t("— никаких")
     if kind == "prompt":
-        return value or "— стандартный"
+        return value or _t("— стандартный")
     if kind == "statusfields":
         n = sum(1 for k, _ in STATUS_KEYS if value[0].get(k)) + sum(1 for k, _ in FIELD_KEYS if value[1].get(k))
-        return f"задано {n} из {len(STATUS_KEYS) + len(FIELD_KEYS)}" if n else "— не задано"
+        return _t("задано {} из {}", n, len(STATUS_KEYS) + len(FIELD_KEYS)) if n else _t("— не задано")
     if kind == "people":
         filled = [p for p in value if p.get("tracker") or p.get("name")]
-        return f"{len(filled)} заполнено" if value else "— не задано"
+        return _t("{} заполнено", len(filled)) if value else _t("— не задано")
     if kind == "cmd":
-        return shlex.join(value) if value else "— не задано"
+        return shlex.join(value) if value else _t("— не задано")
     if isinstance(kind, tuple) and kind[0] == "multi":
-        return ", ".join(value) if value else "— никаких"
+        return ", ".join(value) if value else _t("— никаких")
     if kind == "bool":
-        return "[вкл]" if value else "[выкл]"
+        return _t("[вкл]") if value else _t("[выкл]")
     if isinstance(kind, tuple) and kind[1] is models and not value:
-        return "— по умолчанию"
-    return str(value) if value not in ("", None) else "— не задано"
+        return _t("— по умолчанию")
+    return str(value) if value not in ("", None) else _t("— не задано")
 
 
 def write_checked(path: Path, text: str) -> None:
@@ -264,7 +267,7 @@ def ask(stdscr, prompt: str, initial: str) -> str | None:
     try:
         while True:
             h, w = stdscr.getmaxyx()
-            label = f"{prompt} (Enter — готово, Esc — отмена): "
+            label = _t("{} (Enter — готово, Esc — отмена): ", prompt)
             stdscr.move(h - 1, 0)
             stdscr.clrtoeol()
             stdscr.addstr(h - 1, 0, label[:w - 1], curses.A_BOLD)
@@ -311,7 +314,7 @@ OWN = "+ вписать своё…"
 
 
 def checklist(stdscr, title: str, options: list[str], chosen: list[str], single: bool = False,
-              manual: bool = True, empty: str = "— пусто") -> list[str] | None:
+              manual: bool = True, empty: str = "") -> list[str] | None:
     """Галочки (пробел — отметить, Enter — сохранить) или один из списка (single: Enter — выбрать). q — отмена.
     Последняя строка — вписать своё значение: варианты из GitHub могут не загрузиться или быть неполными."""
     opts = list(dict.fromkeys(options + [x for x in chosen if x not in options]))  # значение вне списка не теряется
@@ -323,15 +326,15 @@ def checklist(stdscr, title: str, options: list[str], chosen: list[str], single:
         cur = min(cur, len(rows) - 1)
         stdscr.erase()
         h, w = stdscr.getmaxyx()
-        hint = "Enter — выбрать" if single else "пробел — отметить, Enter — сохранить"
-        stdscr.addstr(0, 0, f" {title}: {hint}, q/Esc — выйти без изменений"[:w - 1], curses.A_BOLD)
+        hint = _t("Enter — выбрать") if single else _t("пробел — отметить, Enter — сохранить")
+        stdscr.addstr(0, 0, _t(" {}: {}, q/Esc — выйти без изменений", title, hint)[:w - 1], curses.A_BOLD)
         top = max(0, cur - (h - 3))
         for y, i in enumerate(range(top, min(len(rows), top + h - 2)), start=1):
             item = rows[i]
             if item == OWN and i == len(opts):
-                line = f"     {OWN}"
+                line = f"     {_t(OWN)}"
             elif single:
-                line = f" {'●' if item in sel else ' '}  {item or empty}"
+                line = f" {'●' if item in sel else ' '}  {item or empty or _t('— пусто')}"
             else:
                 line = f" [{'x' if item in sel else ' '}] {item}"
             stdscr.addstr(y, 0, line[:w - 1], curses.A_REVERSE if i == cur else 0)
@@ -341,7 +344,7 @@ def checklist(stdscr, title: str, options: list[str], chosen: list[str], single:
         elif key in (curses.KEY_DOWN, ord("j")):
             cur = (cur + 1) % len(rows)
         elif key in (10, 13, curses.KEY_ENTER, ord(" ")) and manual and cur == len(opts):
-            s = ask(stdscr, "значение", "")
+            s = ask(stdscr, _t("значение"), "")
             if s:
                 if s not in opts:
                     opts.append(s)
@@ -365,15 +368,15 @@ def edit_people(stdscr, cfg: config.Config):
     by = {p.get("github"): dict(p) for p in t.people if p.get("github")}
     logins = [x for x in dict.fromkeys([t.me, t.senior, *t.devs, *by]) if x]
     if not logins:
-        return None, "сначала выбери себя, старшего и разработчиков"
+        return None, _t("сначала выбери себя, старшего и разработчиков")
     cur = 0
     while True:
         stdscr.erase()
         h, w = stdscr.getmaxyx()
-        stdscr.addstr(0, 0, " логины в трекере и имена: Enter — изменить, q/Esc — выйти"[:w - 1], curses.A_BOLD)
+        stdscr.addstr(0, 0, _t(" логины в трекере и имена: Enter — изменить, q/Esc — выйти")[:w - 1], curses.A_BOLD)
         for y, login in enumerate(logins[:h - 2], start=1):
             p = by.get(login, {})
-            line = f" {login:<20} трекер: {p.get('tracker') or '—':<20} имя: {p.get('name') or '—'}"
+            line = _t(" {:<20} трекер: {:<20} имя: {}", login, p.get('tracker') or '—', p.get('name') or '—')
             stdscr.addstr(y, 0, line[:w - 1], curses.A_REVERSE if y - 1 == cur else 0)
         key = read_key(stdscr)
         if key in (curses.KEY_UP, ord("k")):
@@ -382,7 +385,7 @@ def edit_people(stdscr, cfg: config.Config):
             cur = (cur + 1) % len(logins)
         elif key in (10, 13, curses.KEY_ENTER, ord(" ")):
             p = by.setdefault(logins[cur], {"github": logins[cur], "tracker": "", "name": ""})
-            for field, title in (("tracker", "логин в трекере"), ("name", "имя")):
+            for field, title in (("tracker", _t("логин в трекере")), ("name", _t("имя"))):
                 got = ask(stdscr, f"{logins[cur]}: {title}", p.get(field, ""))
                 if got is None:  # Esc — это поле и следующее не трогаем
                     break
@@ -395,16 +398,16 @@ def edit_people(stdscr, cfg: config.Config):
 def pick_opencode_model(stdscr, opts: list[str], value: str):
     """OpenCode: сначала провайдер, потом его модель — сотни моделей одним списком не выбрать."""
     providers = list(dict.fromkeys(m.split("/", 1)[0] for m in opts if m))
-    got = checklist(stdscr, "провайдер", [""] + providers, [value.split("/", 1)[0] if value else ""], single=True,
-                    empty="— модель по умолчанию")
+    got = checklist(stdscr, _t("провайдер"), [""] + providers, [value.split("/", 1)[0] if value else ""], single=True,
+                    empty=_t("— модель по умолчанию"))
     if got is None:
-        return None, "отменено"
+        return None, _t("отменено")
     if not got[0]:
         return "", None
     prefix = got[0] + "/"
-    got = checklist(stdscr, f"модель {got[0]}", [m for m in opts if m.startswith(prefix)], [value] if value else [], single=True)
+    got = checklist(stdscr, _t("модель {}", got[0]), [m for m in opts if m.startswith(prefix)], [value] if value else [], single=True)
     if got is None:
-        return None, "отменено"
+        return None, _t("отменено")
     return (got[0] if "/" in got[0] else prefix + got[0]), None  # вписанное без провайдера — к выбранному провайдеру
 
 
@@ -421,42 +424,42 @@ def change(stdscr, cfg, repo, kind, value, key: str = ""):
     if kind == "statusfields":
         return edit_status_fields(stdscr, cfg)
     if isinstance(kind, tuple):
-        status(stdscr, "загружаю варианты…")
+        status(stdscr, _t("загружаю варианты…"))
         opts = kind[1](cfg, repo)
         if kind[0] == "choice":
             return opts[(opts.index(value) + 1) % len(opts) if value in opts else 0], None
         if kind[1] is models and repo.engine == "opencode":
             return pick_opencode_model(stdscr, opts, value)
         single = kind[0] == "pick"
-        got = checklist(stdscr, "выбор", opts, ([value] if value else [""]) if single else list(value or []), single=single,
-                        empty="— по умолчанию" if kind[1] is models else "— пусто")
+        got = checklist(stdscr, _t("выбор"), opts, ([value] if value else [""]) if single else list(value or []), single=single,
+                        empty=_t("— по умолчанию") if kind[1] is models else _t("— пусто"))
         if got is None:
-            return None, "отменено"
+            return None, _t("отменено")
         return (got[0] if single else got), None
     if kind == "cmd":
         try:
-            s = ask(stdscr, "команда", shlex.join(value or []))
-            return (None, "отменено") if s is None else (shlex.split(s), None)
+            s = ask(stdscr, _t("команда"), shlex.join(value or []))
+            return (None, _t("отменено")) if s is None else (shlex.split(s), None)
         except ValueError as e:
-            return None, f"не разобрать команду: {e}"
-    s = ask(stdscr, "новое значение", str(value or ""))
+            return None, _t("не разобрать команду: {}", e)
+    s = ask(stdscr, _t("новое значение"), str(value or ""))
     if s is None:
-        return None, "отменено"
+        return None, _t("отменено")
     if kind == "int":
         if not (s.isdigit() and int(s) > 0):
-            return None, f"нужно целое больше нуля, а не «{s}»"
+            return None, _t("нужно целое больше нуля, а не «{}»", s)
         return int(s), None
     if kind == "int0":
         if not s.isdigit():
-            return None, f"нужно целое 0 или больше, а не «{s}»"
+            return None, _t("нужно целое 0 или больше, а не «{}»", s)
         return int(s), None
     if kind == "time":
         m = re.fullmatch(r"(\d{1,2}):(\d{2})", s)
         if s and not (m and int(m.group(1)) < 24 and int(m.group(2)) < 60):
-            return None, f"нужно ЧЧ:ММ, а не «{s}»"
+            return None, _t("нужно ЧЧ:ММ, а не «{}»", s)
         return (f"{int(m.group(1)):02d}:{m.group(2)}" if s else ""), None
     if kind == "path" and s and not Path(s).expanduser().exists():
-        return None, f"нет такого пути: {s}"
+        return None, _t("нет такого пути: {}", s)
     return s, None
 
 
@@ -468,45 +471,47 @@ def edit_plugins(stdscr, repo, value):
     """Плагины Claude Code для ревью: установленные и рекомендованные. Отмеченный неустановленный ставится штатно
     (`claude plugin install`) в выбранную область — после явного выбора области, это и есть подтверждение."""
     if repo.engine != "claude":
-        return None, "плагины есть только у движка claude; у opencode работают навыки"
-    status(stdscr, "загружаю плагины…")
+        return None, _t("плагины есть только у движка claude; у opencode работают навыки")
+    status(stdscr, _t("загружаю плагины…"))
     found = {p.id: p for p in hostenv.plugins(repo.path)}
-    label = {pid: f"{pid}  [{p.scope or 'не установлен'}]{'  ' + p.note if p.note else ''}" for pid, p in found.items()}
-    got = checklist(stdscr, "плагины для ревью", list(label.values()), [label.get(v, v) for v in value])
+    label = {pid: f"{pid}  [{p.scope or _t('не установлен')}]{'  ' + _t(p.note) if p.note else ''}" for pid, p in found.items()}
+    got = checklist(stdscr, _t("плагины для ревью"), list(label.values()), [label.get(v, v) for v in value])
     if got is None:
-        return None, "отменено"
+        return None, _t("отменено")
     ids = [g.split("  [", 1)[0] for g in got]
     for pid in ids:
         if found.get(pid) and found[pid].path:
             continue
-        where = checklist(stdscr, f"{pid} не установлен — поставить куда (Esc — не ставить)",
-                          [f"{k} — {t}" for k, t in SCOPES], [], single=True, manual=False)
+        where = checklist(stdscr, _t("{} не установлен — поставить куда (Esc — не ставить)", pid),
+                          [f"{k} — {_t(t)}" for k, t in SCOPES], [], single=True, manual=False)
         if where is None:
-            return None, f"{pid} не установлен — ничего не изменено"
-        status(stdscr, f"ставлю {pid}…")
+            return None, _t("{} не установлен — ничего не изменено", pid)
+        status(stdscr, _t("ставлю {}…", pid))
         try:
             hostenv.install(pid, where[0].split(" ", 1)[0], repo.path)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-            return None, f"{pid} не установился: {e}"
+            return None, _t("{} не установился: {}", pid, e)
     return ids, None
 
 
 def prompt_template(key: str) -> str:
     if key == "review_prompt":
-        text = files("pullwarden").joinpath("prompts/review.md").read_text(encoding="utf-8")
-        check = text.split("## Что проверить\n", 1)[1].split("## Что вывести\n", 1)[0]
-        return ("Свой раздел «что проверить»: заменяет стандартный ниже. Формат ответа (блоки комментариев, вердикт)\n"
-                "pullwarden допишет сам — его здесь не нужно.\n\n" + check.replace("`{head_ref}`", "ветке PR").strip() + "\n")
-    what = "ревью" if key == "review_extra" else "решения комментариев"
-    return f"Дополнение к промпту {what}: правила и акценты команды, что игнорировать. Пиши обычным текстом.\n"
+        from .review import SECTIONS
+        start, end = SECTIONS[i18n.lang()]
+        check = i18n.prompt("review").split(start, 1)[1].split(end, 1)[0]
+        return (_t("Свой раздел «что проверить»: заменяет стандартный ниже. Формат ответа (блоки "
+                   "комментариев, вердикт)\npullwarden допишет сам — его здесь не нужно.\n\n") + check.replace("`{head_ref}`", "`PR`").strip() + "\n")
+    what = _t("ревью") if key == "review_extra" else _t("решения комментариев")
+    return _t("Дополнение к промпту {}: правила и акценты команды, что игнорировать. Пиши обычным "
+              "текстом.\n", what)
 
 
 def edit_prompt(stdscr, repo, value, key: str):
     """Путь к файлу промпта; файла нет — создаётся шаблон и открывается в $EDITOR. Пусто — стандартный."""
     default = str(config.config_path().parent / f"{repo.name.replace('/', '_')}-{key}.md").replace(str(Path.home()), "~", 1)
-    s = ask(stdscr, "файл (нет — создам шаблон; пусто — стандартный)", value or default)
+    s = ask(stdscr, _t("файл (нет — создам шаблон; пусто — стандартный)"), value or default)
     if s is None:
-        return None, "отменено"
+        return None, _t("отменено")
     if s:
         p = Path(s).expanduser()
         if not p.exists():
@@ -523,12 +528,12 @@ def edit_prompt(stdscr, repo, value, key: str):
 def edit_status_fields(stdscr, cfg):
     """Статусы задач и поля для метрик — необязательные: не задано — эта проверка сводки пропускается."""
     st, fl = dict(cfg.tracker.statuses), dict(cfg.tracker.fields)
-    rows = [("s", k, f"статусы «{t}»") for k, t in STATUS_KEYS] + [("f", k, f"поле «{t}»") for k, t in FIELD_KEYS]
+    rows = [("s", k, _t("статусы «{}»", _t(t))) for k, t in STATUS_KEYS] + [("f", k, _t("поле «{}»", _t(t))) for k, t in FIELD_KEYS]
     cur = 0
     while True:
         stdscr.erase()
         h, w = stdscr.getmaxyx()
-        stdscr.addstr(0, 0, " статусы и поля (необязательно): Enter — изменить, q/Esc — сохранить и выйти"[:w - 1], curses.A_BOLD)
+        stdscr.addstr(0, 0, _t(" статусы и поля (необязательно): Enter — изменить, q/Esc — сохранить и выйти")[:w - 1], curses.A_BOLD)
         for y, (typ, k, title) in enumerate(rows[:h - 2], start=1):
             v = (", ".join(st.get(k) or []) or "—") if typ == "s" else (fl.get(k) or "—")
             stdscr.addstr(y, 0, f" {title:<34} {v}"[:w - 1], curses.A_REVERSE if y - 1 == cur else 0)
@@ -562,29 +567,29 @@ def git_out(*args: str) -> str:
 
 def add_repo(stdscr, cfg: config.Config) -> str:
     """Репозиторий по пути к клону: owner/name берётся из origin, его можно поправить."""
-    path = ask(stdscr, "путь к локальному клону", git_out("rev-parse", "--show-toplevel"))
+    path = ask(stdscr, _t("путь к локальному клону"), git_out("rev-parse", "--show-toplevel"))
     if path is None:
-        return "отменено"
+        return _t("отменено")
     root = Path(path).expanduser()
     if not path or not (root / ".git").exists():
-        return f"не git-клон: «{path}»"
+        return _t("не git-клон: «{}»", path)
     m = re.search(r"github\.com[:/]+([^/]+/[^/]+?)(?:\.git)?/?$", git_out("-C", str(root), "remote", "get-url", "origin"))
-    name = ask(stdscr, "репозиторий на GitHub (owner/name)", m.group(1) if m else "")
+    name = ask(stdscr, _t("репозиторий на GitHub (owner/name)"), m.group(1) if m else "")
     if name is None:
-        return "отменено"
+        return _t("отменено")
     if name in [r.name for r in cfg.repos]:
-        return f"{name} уже есть"
+        return _t("{} уже есть", name)
     rules = [f for f in RULE_FILES if (root / f).is_file()]
     block = (f"\n[[repo]]\nname = {tomledit.dump(name)}\npath = {tomledit.dump(path)}\n"
              f"rules = {tomledit.dump(rules)}\n")
     write_checked(cfg.path, cfg.path.resolve().read_text(encoding="utf-8").rstrip("\n") + "\n" + block)
-    return f"добавлен {name} — ниже его настройки"
+    return _t("добавлен {} — ниже его настройки", name)
 
 
 def current_value(cfg: config.Config, data: tuple):
     """Значение настройки после загрузки конфига — с умолчаниями, а не только то, что написано в файле."""
     sec, key, kind, idx, repo = data
-    obj = repo if repo else {"schedule": cfg.schedule, "tracker": cfg.tracker, "team": cfg.team}[sec]
+    obj = repo if repo else {"ui": cfg.ui, "schedule": cfg.schedule, "tracker": cfg.tracker, "team": cfg.team}[sec]
     if kind == "statusfields":
         return obj.statuses, obj.fields
     if key.startswith(("statuses.", "fields.")):
@@ -594,20 +599,22 @@ def current_value(cfg: config.Config, data: tuple):
 
 
 def rows_for(cfg: config.Config) -> list[tuple]:
-    rows = [("head", "Запуск", None)] + [("act", t, a) for t, a in ACTIONS]
-    rows.append(("head", "Расписание", None))
-    rows += [("set", t, (sec, key, kind, -1, None)) for t, sec, key, kind in GLOBAL]
-    rows.append(("head", "Команда (для сводки и метрик)", None))
-    rows += [("set", t, (sec, key, kind, -1, None)) for t, sec, key, kind in TEAM]
-    rows.append(("head", "Трекер задач", None))
+    rows = [("head", _t("Запуск"), None)] + [("act", _t(t), a) for t, a in ACTIONS]
+    rows.append(("head", _t("Интерфейс"), None))
+    rows += [("set", _t(t), (sec, key, kind, -1, None)) for t, sec, key, kind in UI]
+    rows.append(("head", _t("Расписание"), None))
+    rows += [("set", _t(t), (sec, key, kind, -1, None)) for t, sec, key, kind in GLOBAL]
+    rows.append(("head", _t("Команда (для сводки и метрик)"), None))
+    rows += [("set", _t(t), (sec, key, kind, -1, None)) for t, sec, key, kind in TEAM]
+    rows.append(("head", _t("Трекер задач"), None))
     tracker = TRACKER + (TRACKER_ON if cfg.tracker.kind != "none" else []) + (TRACKER_MCP if cfg.tracker.kind == "mcp" else [])
-    rows += [("set", t, (sec, key, kind, -1, None)) for t, sec, key, kind in tracker]
+    rows += [("set", _t(t), (sec, key, kind, -1, None)) for t, sec, key, kind in tracker]
     for i, r in enumerate(cfg.repos):
-        rows.append(("head", f"Репозиторий {r.name}", None))
-        rows += [("set", t, ("repo", key, kind, i, r)) for t, key, kind in PER_REPO]
-        rows.append(("act", "удалить этот репозиторий из конфига", ("del-repo", i)))
-    rows.append(("head", "Репозитории", None))
-    rows.append(("act", "Добавить репозиторий", ("add-repo",)))
+        rows.append(("head", _t("Репозиторий {}", r.name), None))
+        rows += [("set", _t(t), ("repo", key, kind, i, r)) for t, key, kind in PER_REPO]
+        rows.append(("act", _t("удалить этот репозиторий из конфига"), ("del-repo", i)))
+    rows.append(("head", _t("Репозитории"), None))
+    rows.append(("act", _t("Добавить репозиторий"), ("add-repo",)))
     return rows
 
 
@@ -622,18 +629,18 @@ def menu(stdscr):
     while True:
         cfg = config.load(need_repos=False)
         if not cfg.repos and not msg:
-            msg = "репозиториев нет — «Добавить репозиторий» в конце меню"
+            msg = _t("репозиториев нет — «Добавить репозиторий» в конце меню")
         rows = rows_for(cfg)
         pick = [i for i, r in enumerate(rows) if r[0] != "head"]
         cur = min(cur, len(pick) - 1)
         stdscr.erase()
         h, w = stdscr.getmaxyx()
         if h < 4 or w < 20:
-            stdscr.addstr(0, 0, "окно мало"[:max(0, w - 1)])
+            stdscr.addstr(0, 0, _t("окно мало")[:max(0, w - 1)])
             if read_key(stdscr) == ord("q"):
                 return None
             continue
-        stdscr.addstr(0, 0, " pullwarden — ↑↓ выбор, Enter/пробел изменить или запустить, q выход"[:w - 1], curses.A_BOLD)
+        stdscr.addstr(0, 0, _t(" pullwarden — ↑↓ выбор, Enter/пробел изменить или запустить, q выход")[:w - 1], curses.A_BOLD)
         visible, sel = h - 2, pick[cur]
         if cur == 0:
             top = 0
@@ -664,38 +671,38 @@ def menu(stdscr):
             try:
                 if typ == "act" and isinstance(data, tuple) and data[0] == "add-repo":
                     msg = add_repo(stdscr, cfg)
-                    err = not msg.startswith(("добавлен", "отменено"))
+                    err = not msg.startswith((_t("добавлен"), _t("отменено")))
                     continue
                 if typ == "act" and isinstance(data, tuple) and data[0] == "del-repo":
                     name = cfg.repos[data[1]].name
-                    if (ask(stdscr, f"удалить {name} из конфига? да/нет", "нет") or "").lower() not in ("да", "y", "yes"):
-                        msg = "не удалено"
+                    if (ask(stdscr, _t("удалить {} из конфига? да/нет", name), "") or "").lower() not in (_t("да"), "y", "yes"):
+                        msg = _t("не удалено")
                         continue
                     text = tomledit.remove_table(cfg.path.resolve().read_text(encoding="utf-8"), "repo", data[1])
                     write_checked(cfg.path, text)
-                    msg = f"{name} убран из конфига (клон не тронут)"
+                    msg = _t("{} убран из конфига (клон не тронут)", name)
                     continue
                 if typ == "act":
                     return data
                 sec, key_, kind, idx, repo = data
                 value, problem = change(stdscr, cfg, repo, kind, current_value(cfg, data), key_)
                 if problem:
-                    msg, err = problem, problem != "отменено"
+                    msg, err = problem, problem != _t("отменено")
                     continue
                 if value == current_value(cfg, data):
-                    msg = "без изменений"
+                    msg = _t("без изменений")
                     continue
                 if kind == "statusfields":
                     save(cfg, "tracker", "statuses", value[0], -1)
                     save(config.load(need_repos=False), "tracker", "fields", value[1], -1)
-                    msg = f"сохранено: {title} → {shown(kind, value)}"
+                    msg = _t("сохранено: {} → {}", title, shown(kind, value))
                     continue
                 save(cfg, sec, key_, value, idx)
-                msg = f"сохранено: {title} → {shown(kind, value)}"
+                msg = _t("сохранено: {} → {}", title, shown(kind, value))
                 if sec == "schedule" and key_ in ("time", "days"):
                     msg, err = apply_schedule(msg)
             except (ValueError, KeyError, OSError, TypeError) as e:
-                msg, err = f"не сохранено: {e}", True
+                msg, err = _t("не сохранено: {}", e), True
 
 
 def apply_schedule(msg: str) -> tuple[str, bool]:
@@ -704,17 +711,17 @@ def apply_schedule(msg: str) -> tuple[str, bool]:
     from . import schedule, util
     from .review import state_dir
     if not schedule.installed():
-        return msg + "; расписание не стоит — «Поставить расписание», когда понадобится", False
+        return msg + _t("; расписание не стоит — «Поставить расписание», когда понадобится"), False
     if util.running(state_dir("reports").parent / "run.lock"):
-        return msg + "; идёт прогон — расписание обновится после «Поставить расписание»", True
+        return msg + _t("; идёт прогон — расписание обновится после «Поставить расписание»"), True
     r = subprocess.run([sys.executable, "-m", "pullwarden", "schedule", "install"], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     out = (r.stdout or r.stderr).strip().splitlines()
-    return msg + "; " + (out[-1] if out else "расписание обновлено"), r.returncode != 0
+    return msg + "; " + (out[-1] if out else _t("расписание обновлено")), r.returncode != 0
 
 
 def age(iso: str) -> str:
-    return f"{(datetime.now(timezone.utc) - datetime.fromisoformat(iso.replace('Z', '+00:00'))).days}д"
+    return _t("{}д", (datetime.now(timezone.utc) - datetime.fromisoformat(iso.replace('Z', '+00:00'))).days)
 
 
 def pick_prs(stdscr, repo: config.Repo, nodes: list[dict], me: str) -> list[int]:
@@ -737,8 +744,8 @@ def pick_prs(stdscr, repo: config.Repo, nodes: list[dict], me: str) -> list[int]
     while True:
         stdscr.erase()
         h, w = stdscr.getmaxyx()
-        stdscr.addstr(0, 0, f" {repo.name}: пробел — отметить, a — все, Enter — запустить, q — выход"[:w - 1], curses.A_BOLD)
-        stdscr.addstr(1, 0, f" {'':3} {'PR':<7} {'автор':<14} {'обн.':>4} {'ревью':<10} {'СТАТУС':<16} {'лейблы':<14} заголовок"[:w - 1],
+        stdscr.addstr(0, 0, _t(" {}: пробел — отметить, a — все, Enter — запустить, q — выход", repo.name)[:w - 1], curses.A_BOLD)
+        stdscr.addstr(1, 0, _t(" {:3} {:<7} {:<14} {:>4} {:<10} {:<16} {:<14} заголовок", '', 'PR', _t("автор"), _t("обн."), _t("ревью"), _t("СТАТУС"), _t("лейблы"))[:w - 1],
                       curses.color_pair(1))
         n = h - 3
         top = min(max(top, cur - n + 1), cur)
@@ -753,7 +760,7 @@ def pick_prs(stdscr, repo: config.Repo, nodes: list[dict], me: str) -> list[int]
                               attr | (curses.A_BOLD | curses.color_pair(3) if has_status and i != cur else 0))
             if len(line) + len(status) < w - 1:
                 stdscr.addstr(y, len(line) + len(status), tail[:w - 1 - len(line) - len(status)], attr)
-        stdscr.addstr(h - 1, 0, f" выбрано: {len(chosen)} из {len(rows)}"[:w - 1], curses.A_DIM)
+        stdscr.addstr(h - 1, 0, _t(" выбрано: {} из {}", len(chosen), len(rows))[:w - 1], curses.A_DIM)
         key = read_key(stdscr)
         if key in (curses.KEY_UP, ord("k")):
             cur = max(0, cur - 1)
@@ -769,10 +776,32 @@ def pick_prs(stdscr, repo: config.Repo, nodes: list[dict], me: str) -> list[int]
             return []
 
 
+def choose_language(stdscr) -> str | None:
+    """Вопрос первого запуска — на обоих языках: какой понятен человеку, ещё неизвестно."""
+    curses.set_escdelay(25)
+    curses.curs_set(0)
+    codes = sorted(i18n.LANGS, key=lambda c: c != i18n.detect())  # язык системы — первым
+    cur = 0
+    while True:
+        stdscr.erase()
+        h, w = stdscr.getmaxyx()
+        stdscr.addstr(0, 0, " Language / Язык: ↑↓, Enter (q — quit / выход)"[:w - 1], curses.A_BOLD)
+        for y, c in enumerate(codes, start=2):
+            if y < h:
+                stdscr.addstr(y, 0, f"   {i18n.LANGS[c]}"[:w - 1], curses.A_REVERSE if y - 2 == cur else 0)
+        key = read_key(stdscr)
+        if key in (curses.KEY_UP, ord("k"), curses.KEY_DOWN, ord("j")):
+            cur = (cur + (1 if key in (curses.KEY_DOWN, ord("j")) else -1)) % len(codes)
+        elif key in (10, 13, curses.KEY_ENTER, ord(" ")):
+            return codes[cur]
+        elif key in (ord("q"), 27):
+            return None
+
+
 def choose_repo(stdscr, cfg: config.Config):
     if len(cfg.repos) <= 1:
         return cfg.repos[0] if cfg.repos else None
-    got = checklist(stdscr, "репозиторий", [r.name for r in cfg.repos], [], single=True, manual=False)
+    got = checklist(stdscr, _t("репозиторий"), [r.name for r in cfg.repos], [], single=True, manual=False)
     return next((r for r in cfg.repos if got and r.name == got[0]), None)
 
 
@@ -789,9 +818,13 @@ def wait_child(args: list[str]) -> int:
 def main() -> int:
     from .review import state_dir
     path = config.config_path()
-    if not path.exists():  # первый запуск: конфиг без репозиториев, дальше всё настраивается здесь же
+    if not path.exists():  # первый запуск: язык, затем конфиг без репозиториев — дальше всё настраивается здесь же
+        code = curses.wrapper(choose_language)
+        if code is None:
+            return 0
+        i18n.set_lang(code)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(config.EXAMPLE_BASE, encoding="utf-8")
+        path.write_text(config.example(with_repo=False), encoding="utf-8")
     while True:
         action = curses.wrapper(menu)
         if action is None:
@@ -800,30 +833,30 @@ def main() -> int:
             from . import util
             from .review import state_dir
             if action[0] in ("morning",) and util.running(state_dir("reports").parent / "run.lock"):
-                print("прогон уже идёт, показываю его ход")
+                print(_t("прогон уже идёт, показываю его ход"))
                 action = ["watch"]
             wait_child(action)
         else:
             cfg = config.load(need_repos=False)
             repo = curses.wrapper(choose_repo, cfg)
             if repo is None:
-                print("репозиториев нет" if not cfg.repos else "не выбран")
-                input("\nEnter — вернуться в меню")
+                print(_t("репозиториев нет") if not cfg.repos else _t("не выбран"))
+                input(_t("\nEnter — вернуться в меню"))
                 continue
-            print("загружаю PR…", file=sys.stderr)
+            print(_t("загружаю PR…"), file=sys.stderr)
             try:
                 nodes = github.open_prs(repo.name, repo.label, state_dir("cache"))
                 nodes = [p for p in nodes if not (repo.skip_drafts and p["isDraft"])]
                 me = github.me()
             except github.GhError as e:
-                print(f"не удалось получить PR: {e}")
-                input("\nEnter — вернуться в меню")
+                print(_t("не удалось получить PR: {}", e))
+                input(_t("\nEnter — вернуться в меню"))
                 continue
             picked = curses.wrapper(pick_prs, repo, nodes, me) if nodes else []
             if not picked:
-                print("ничего не выбрано" if nodes else "открытых PR нет")
+                print(_t("ничего не выбрано") if nodes else _t("открытых PR нет"))
             else:
                 cmd = "review" if action == "pick-review" else "fix"
                 wait_child([cmd, "--repo", repo.name, "--open", "--prs", ",".join(map(str, picked))]
                            + (["--dry"] if action == "pick-fix-dry" else []))
-        input("\nEnter — вернуться в меню")
+        input(_t("\nEnter — вернуться в меню"))

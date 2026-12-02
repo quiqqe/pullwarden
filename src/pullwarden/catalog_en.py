@@ -1,0 +1,886 @@
+"""Английский каталог: русский текст из кода → перевод. Полноту и подстановки сверяет tests/test_i18n.py."""
+
+EN = {
+    "конфиг: {}":
+        "config: {}",
+    "расписание: {} {}":
+        "schedule: {} {}",
+    "отчёт: {}":
+        "report: {}",
+    "== {} (Ctrl+C — выйти, прогон продолжится)":
+        "== {} (Ctrl+C to leave, the run continues)",
+    "создан: {} — впиши свои репозитории":
+        "created: {}. Add your repositories",
+    "  {}  {}  движок {}{}{}{}":
+        "  {}  {}  engine {}{}{}{}",
+    "идёт прогон: менять расписание после него, иначе установка его оборвёт (pullwarden watch)":
+        "a run is in progress: change the schedule after it, otherwise installing would interrupt it (pullwarden watch)",
+    "в конфиге нет [schedule] time":
+        "no [schedule] time in the config",
+    "планировщик: {}":
+        "scheduler: {}",
+    "репозитория {} нет в конфиге":
+        "repository {} is not in the config",
+    "прогонов ещё не было":
+        "no runs yet",
+    "отчётов ещё нет":
+        "no reports yet",
+    "укажи --pr N":
+        "specify --pr N",
+    "PR #{} в {} не найден":
+        "PR #{} not found in {}",
+    "Ревью PR и решение комментариев силами AI-агентов":
+        "AI pull request review and review comment fixes",
+    "меню: запуск и настройки стрелками (то же, что pullwarden без аргументов)":
+        "menu: run and configure with the arrow keys (same as pullwarden without arguments)",
+    "конфиг: init — создать пример, show — показать":
+        "config: init creates an example, show prints it",
+    "язык: меню, сообщения, промпты и комментарии":
+        "language of the menu, messages, prompts and comments",
+    "проверить git, gh и движки":
+        "check git, gh and the engines",
+    "расписание ревью в планировщике ОС":
+        "review schedule in the OS scheduler",
+    "ревью PR":
+        "review PRs",
+    "owner/name из конфига; по умолчанию все":
+        "owner/name from the config; all by default",
+    "номера PR через запятую: ревьюить ровно их":
+        "PR numbers, comma separated: review exactly these",
+    "отбор по новым коммитам с последнего ревью":
+        "PRs with new commits since the last review",
+    "ничего не писать в GitHub, только отчёт":
+        "write nothing to GitHub, report only",
+    "открыть отчёт после прогона":
+        "open the report after the run",
+    "решить комментарии ревью в PR: правки, пуш, ответы в треды":
+        "resolve review comments in PRs: edits, push, replies in threads",
+    "owner/name из конфига; нужен, если репозиториев несколько":
+        "owner/name from the config; required with several repositories",
+    "номера PR через запятую":
+        "PR numbers, comma separated",
+    "ничего не коммитить, не пушить и не публиковать":
+        "do not commit, push or publish anything",
+    "полный прогон: ревью по отбору, YouTrack, недельные метрики, сводка (так идёт по расписанию)":
+        "full run: review, tracker, weekly metrics, summary (this is what the schedule runs)",
+    "добавить недельные метрики не в weekly_day":
+        "add weekly metrics on a day other than weekly_day",
+    "ничего не писать в GitHub":
+        "write nothing to GitHub",
+    "показать промпт: review — для PR, summary — сводки":
+        "show a prompt: review for a PR, summary for the summary",
+    "номер PR для review":
+        "PR number for review",
+    "уже есть: {}":
+        "already exists: {}",
+    "нет":
+        "none",
+    "  нет конфига: {}":
+        "  no config: {}",
+    "движок {}":
+        "engine {}",
+    "--prs вместе с --repo: в конфиге несколько репозиториев":
+        "--prs needs --repo: there are several repositories in the config",
+    "укажи --prs 1,2 (конкретные PR) или --all (отбор по новым коммитам, как по расписанию)":
+        "specify --prs 1,2 (particular PRs) or --all (PRs with new commits, as on schedule)",
+    "репозиторий {} не найден в конфиге":
+        "repository {} not found in the config",
+    "в конфиге несколько репозиториев — укажи --repo":
+        "there are several repositories in the config, specify --repo",
+    "номера PR через запятую, а не «{}»":
+        "PR numbers separated by commas, not \"{}\"",
+    "(здесь будут результаты ревью)":
+        "(review results will be here)",
+    "ошибка: {}":
+        "error: {}",
+    "\nпрервано":
+        "\ninterrupted",
+    "  (без записи в GitHub)":
+        "  (GitHub writes off)",
+    "смотреть ход последнего прогона":
+        "follow the latest run",
+    "открыть последний отчёт":
+        "open the latest report",
+    "  лейбл ":
+        "  label ",
+    "== прогон завершён":
+        "== run finished",
+    "== прогона нет (завершён или прерван)":
+        "== no run (finished or interrupted)",
+    "НЕТ":
+        "NO ",
+    "{}: неизвестные ключи {}":
+        "{}: unknown keys {}",
+    "{}: name должен быть owner/name, а не «{}»":
+        "{}: name must be owner/name, not \"{}\"",
+    "{}: subagents не может быть меньше 0":
+        "{}: subagents cannot be less than 0",
+    "{}: engine «{}» не поддерживается, есть: {}":
+        "{}: engine \"{}\" is not supported, available: {}",
+    "конфига нет: {}. Создать пример: pullwarden config init":
+        "no config: {}. Create an example: pullwarden config init",
+    "{}: нужен хотя бы один [[repo]]":
+        "{}: at least one [[repo]] is required",
+    "{}: репозиторий указан дважды":
+        "{}: a repository is listed twice",
+    "{}: [ui] language «{}» — можно {}":
+        "{}: [ui] language \"{}\", allowed: {}",
+    "{}: [tracker] kind «{}» — можно {}":
+        "{}: [tracker] kind \"{}\", allowed: {}",
+    "список строк":
+        "a list of strings",
+    "{}: {} = {!r} — нужен {}":
+        "{}: {} = {!r}, expected {}",
+    "{}: нужен ключ {}":
+        "{}: key {} is required",
+    "{}: checks[{}].cmd — нужен непустой список строк, например [\"php\", \"-l\", \"{{file}}\"]":
+        "{}: checks[{}].cmd must be a non-empty list of strings, for example [\"php\", \"-l\", \"{{file}}\"]",
+    "{}: [{}] неизвестные ключи {}":
+        "{}: [{}] unknown keys {}",
+    "список таблиц":
+        "a list of tables",
+    "список":
+        "a list",
+    "целое число":
+        "an integer",
+    "строка":
+        "a string",
+    "таблица":
+        "a table",
+    "АВТО: нужен ответ автора. {}":
+        "AUTO: needs the author. {}",
+    "отдельных файлов правил нет":
+        "there are no separate rule files",
+    "АВТО: not fixed. Причина: {}":
+        "AUTO: not fixed. Reason: {}",
+    "▶ {}#{}: тредов в работу {}":
+        "▶ {}#{}: threads to handle {}",
+    "## Дополнительно от команды\n\n":
+        "## From the team\n\n",
+    "АВТО: fixed в {}. {}":
+        "AUTO: fixed in {}. {}",
+    "АВТО: fixed. {}":
+        "AUTO: fixed. {}",
+    "Пропущен: PR закрыт или из форка, пушить некуда.":
+        "Skipped: the PR is closed or comes from a fork, there is nowhere to push.",
+    "Нерешённых тредов без ответа агента нет.":
+        "No unresolved threads without an agent reply.",
+    "Пропущен: остался worktree прошлого запуска `{}` (там может быть коммит после отклонённого пуша). Посмотри `git -C {} log -1` и удали: `git -C {} worktree remove --force {}`.":
+        "Skipped: a worktree of a previous run is left at `{}` (it may hold a commit whose push was rejected). Look at it with `git -C {} log -1` and remove it: `git -C {} worktree remove --force {}`.",
+    "| Тред | Решение | Ответ |":
+        "| Thread | Decision | Reply |",
+    "\nСтоимость: ${:.2f}. Поток: `{}`":
+        "\nCost: ${:.2f}. Stream: `{}`",
+    "файл не изменён":
+        "the file was not changed",
+    "правка не в строках треда":
+        "the edit is not on the lines of the thread",
+    "Агент счёл замечание исправленным, но {} (`{}:{}`), проверь вручную. Пояснение агента: {}":
+        "The agent considers this fixed, but {} (`{}:{}`), please check by hand. Agent's note: {}",
+    "Пропущен: ветку обновили во время запуска ({} → {}), перезапусти.":
+        "Skipped: the branch was updated during the start ({} → {}), run again.",
+    "модель изменила файлы, но ни один тред не подтверждён как fixed: правки не коммитятся":
+        "the model changed files, but no thread is confirmed as fixed: the edits are not committed",
+    "**Правки не запушены, ответы не опубликованы:**":
+        "**The edits were not pushed, the replies were not published:**",
+    "Диф сохранён: `{}`.":
+        "Diff saved: `{}`.",
+    " (запись выключена)":
+        " (writes are off)",
+    "| `{}:{}` | модель не дала решения | — |":
+        "| `{}:{}` | the model gave no decision | — |",
+    "<details><summary>Диф</summary>":
+        "<details><summary>Diff</summary>",
+    "Агент счёл замечание исправленным, но файл `{}` не изменён, проверь вручную. Пояснение агента: {}":
+        "The agent considers this fixed, but the file `{}` was not changed, please check by hand. Agent's note: {}",
+    "Пропущен: в ветке симлинки за пределы worktree: ":
+        "Skipped: the branch has symlinks pointing outside the worktree: ",
+    "**PR изменился за время работы** ({}, head {}): ничего не запушено и не опубликовано. Диф: `{}`.":
+        "**The PR changed during the work** ({}, head {}): nothing was pushed or published. Diff: `{}`.",
+    "АВТО: правки по комментариям ревью\n\n{}\n\n{}\n":
+        "AUTO: address review comments\n\n{}\n\n{}\n",
+    "**Пуш отклонён**, ответы не опубликованы: {}":
+        "**The push was rejected**, the replies were not published: {}",
+    "Коммит {} остался в `{}`.":
+        "Commit {} is kept in `{}`.",
+    "Запушен коммит {} в `{}`.":
+        "Pushed commit {} to `{}`.",
+    "✓ {}#{}: запушен {}":
+        "✓ {}#{}: pushed {}",
+    " (не опубликован)":
+        " (not published)",
+    "Пропущен: этот PR сейчас обрабатывает другой запуск.":
+        "Skipped: another run is handling this PR right now.",
+    "Не обработан: запуск прерван.":
+        "Not handled: the run was interrupted.",
+    "# Решение комментариев {}{}\n\nСтоимость: ${:.2f}\n\n":
+        "# Review comment fixes {}{}\n\nCost: ${:.2f}\n\n",
+    "{}: не найден":
+        "{}: not found",
+    "{}: ошибок было {}, стало {}":
+        "{}: errors before {}, after {}",
+    "{}: правка сломала проверку: {}":
+        "{}: the edit broke a check: {}",
+    " (не опубликован: проверки)":
+        " (not published: checks)",
+    "Диф до падения сохранён: `{}`.":
+        "The diff before the failure is saved: `{}`.",
+    "**Упал:** {}":
+        "**Failed:** {}",
+    "{}: ошибок {}":
+        "{}: errors {}",
+    "изменены файлы вне исправленных тредов: ":
+        "files changed outside the fixed threads: ",
+    "правка добавляет запрещённое (подавление проверок): ":
+        "the edit adds something forbidden (a check suppression): ",
+    " [ответ]({})":
+        " [reply]({})",
+    " (сухой режим)":
+        " (dry run)",
+    " **ошибка публикации:** {}":
+        " **publishing error:** {}",
+    "claude plugin install: код {}":
+        "claude plugin install: code {}",
+    "плагин {} не установлен — меню: «плагины для ревью»":
+        "plugin {} is not installed — menu: \"plugins for review\"",
+    "установлено":
+        "installed",
+    "агенты ревью от Anthropic: code-reviewer, silent-failure-hunter, pr-test-analyzer и др.":
+        "review agents by Anthropic: code-reviewer, silent-failure-hunter, pr-test-analyzer and others",
+    "Дополнение к промпту {}: правила и акценты команды, что игнорировать. Пиши обычным текстом.\n":
+        "Addition to the {} prompt: the team's rules and priorities, what to ignore. Write plain text.\n",
+    "добавлен {} — ниже его настройки":
+        "added {}, its settings are below",
+    "{}д":
+        "{}d",
+    "— по умолчанию":
+        "— default",
+    "— не задано":
+        "— not set",
+    "провайдер":
+        "provider",
+    "модель {}":
+        "model {}",
+    "новое значение":
+        "new value",
+    "загружаю плагины…":
+        "loading plugins…",
+    "плагины для ревью":
+        "plugins for review",
+    "ревью":
+        "review",
+    "решения комментариев":
+        "comment fixing",
+    "файл (нет — создам шаблон; пусто — стандартный)":
+        "file (missing: a template is created; empty: standard)",
+    "путь к локальному клону":
+        "path to the local clone",
+    "отменено":
+        "cancelled",
+    "не git-клон: «{}»":
+        "not a git clone: \"{}\"",
+    "репозиторий на GitHub (owner/name)":
+        "GitHub repository (owner/name)",
+    "{} уже есть":
+        "{} already exists",
+    "репозиторий":
+        "repository",
+    "— никаких":
+        "— none",
+    "— стандартный":
+        "— standard",
+    "задано {} из {}":
+        "{} of {} set",
+    "{} заполнено":
+        "{} filled in",
+    "[вкл]":
+        "[on]",
+    "[выкл]":
+        "[off]",
+    "{} (Enter — готово, Esc — отмена): ":
+        "{} (Enter: done, Esc: cancel): ",
+    "Enter — выбрать":
+        "Enter: choose",
+    "пробел — отметить, Enter — сохранить":
+        "space: mark, Enter: save",
+    "сначала выбери себя, старшего и разработчиков":
+        "choose yourself, the senior and the developers first",
+    " {:<20} трекер: {:<20} имя: {}":
+        " {:<20} tracker: {:<20} name: {}",
+    "— модель по умолчанию":
+        "— default model",
+    "загружаю варианты…":
+        "loading options…",
+    "выбор":
+        "choice",
+    "нет такого пути: {}":
+        "no such path: {}",
+    "плагины есть только у движка claude; у opencode работают навыки":
+        "only the claude engine has plugins; opencode uses skills",
+    "{} не установлен — поставить куда (Esc — не ставить)":
+        "{} is not installed, where to install it (Esc: do not install)",
+    "ставлю {}…":
+        "installing {}…",
+    "Интерфейс":
+        "Interface",
+    "Расписание":
+        "Schedule",
+    "Команда (для сводки и метрик)":
+        "Team (for the summary and metrics)",
+    "Трекер задач":
+        "Issue tracker",
+    "Репозитории":
+        "Repositories",
+    "Добавить репозиторий":
+        "Add a repository",
+    "репозиториев нет — «Добавить репозиторий» в конце меню":
+        "no repositories: use \"Add a repository\" at the end of the menu",
+    "\nEnter — вернуться в меню":
+        "\nEnter: back to the menu",
+    " {}: {}, q/Esc — выйти без изменений":
+        " {}: {}, q/Esc: leave without changes",
+    " логины в трекере и имена: Enter — изменить, q/Esc — выйти":
+        " tracker logins and names: Enter to edit, q/Esc to leave",
+    "команда":
+        "command",
+    "нужно целое больше нуля, а не «{}»":
+        "an integer above zero is required, not \"{}\"",
+    "нужно целое 0 или больше, а не «{}»":
+        "an integer 0 or above is required, not \"{}\"",
+    "нужно ЧЧ:ММ, а не «{}»":
+        "HH:MM is required, not \"{}\"",
+    "{} не установлен — ничего не изменено":
+        "{} is not installed, nothing changed",
+    "Свой раздел «что проверить»: заменяет стандартный ниже. Формат ответа (блоки комментариев, вердикт)\npullwarden допишет сам — его здесь не нужно.\n\n":
+        "Your own \"what to check\" section: it replaces the standard one below. pullwarden adds the answer format (comment blocks,\nverdict) itself, it is not needed here.\n\n",
+    "статусы «{}»":
+        "statuses \"{}\"",
+    "поле «{}»":
+        "field \"{}\"",
+    " статусы и поля (необязательно): Enter — изменить, q/Esc — сохранить и выйти":
+        " statuses and fields (optional): Enter to edit, q/Esc to save and leave",
+    "Запуск":
+        "Run",
+    "Репозиторий {}":
+        "Repository {}",
+    "удалить этот репозиторий из конфига":
+        "remove this repository from the config",
+    " pullwarden — ↑↓ выбор, Enter/пробел изменить или запустить, q выход":
+        " pullwarden: ↑↓ choose, Enter/space change or run, q quit",
+    "; расписание не стоит — «Поставить расписание», когда понадобится":
+        "; the schedule is not installed, use \"Install the schedule\" when needed",
+    "; идёт прогон — расписание обновится после «Поставить расписание»":
+        "; a run is in progress, the schedule will update after \"Install the schedule\"",
+    "расписание обновлено":
+        "schedule updated",
+    " {}: пробел — отметить, a — все, Enter — запустить, q — выход":
+        " {}: space: mark, a: all, Enter: run, q: quit",
+    " {:3} {:<7} {:<14} {:>4} {:<10} {:<16} {:<14} заголовок":
+        " {:3} {:<7} {:<14} {:>4} {:<10} {:<16} {:<14} title",
+    " выбрано: {} из {}":
+        " selected: {} of {}",
+    "загружаю PR…":
+        "loading PRs…",
+    "— пусто":
+        "— empty",
+    "не разобрать команду: {}":
+        "cannot parse the command: {}",
+    "не установлен":
+        "not installed",
+    "{} не установился: {}":
+        "{} was not installed: {}",
+    "окно мало":
+        "window too small",
+    "автор":
+        "author",
+    "обн.":
+        "upd.",
+    "СТАТУС":
+        "STATUS",
+    "лейблы":
+        "labels",
+    "прогон уже идёт, показываю его ход":
+        "a run is already in progress, showing it",
+    "значение":
+        "value",
+    "репозиториев нет":
+        "no repositories",
+    "не выбран":
+        "nothing chosen",
+    "не удалось получить PR: {}":
+        "could not get PRs: {}",
+    "ничего не выбрано":
+        "nothing selected",
+    "открытых PR нет":
+        "no open PRs",
+    "логин в трекере":
+        "tracker login",
+    "имя":
+        "name",
+    "сохранено: {} → {}":
+        "saved: {} → {}",
+    "{} убран из конфига (клон не тронут)":
+        "{} removed from the config (the clone is untouched)",
+    "без изменений":
+        "no changes",
+    "не удалено":
+        "not removed",
+    "не сохранено: {}":
+        "not saved: {}",
+    "да":
+        "yes",
+    "добавлен":
+        "added",
+    "удалить {} из конфига? да/нет":
+        "remove {} from the config? yes/no",
+    "Полный прогон сейчас (ревью, трекер, сводка)":
+        "Full run now (review, tracker, summary)",
+    "Выбрать PR и проверить":
+        "Choose PRs and review",
+    "Выбрать PR и решить комментарии":
+        "Choose PRs and fix comments",
+    "Выбрать PR и решить комментарии (сухой режим)":
+        "Choose PRs and fix comments (dry run)",
+    "Смотреть ход прогона":
+        "Follow the run",
+    "Открыть последний отчёт":
+        "Open the latest report",
+    "Показать промпт сводки":
+        "Show the summary prompt",
+    "Проверить окружение":
+        "Check the environment",
+    "Поставить расписание":
+        "Install the schedule",
+    "Снять расписание":
+        "Remove the schedule",
+    "в работе":
+        "in progress",
+    "на ревью":
+        "in review",
+    "готовы к слитию":
+        "ready to merge",
+    "готово":
+        "done",
+    "отменены":
+        "cancelled",
+    "оценка":
+        "estimate",
+    "фактическое время":
+        "actual time",
+    "возвраты с ревью":
+        "returns from review",
+    "время на ревью":
+        "review time",
+    "Язык / Language":
+        "Язык / Language",
+    "Время запуска по расписанию":
+        "Scheduled run time",
+    "Дни запуска":
+        "Run days",
+    "День недельных метрик":
+        "Weekly metrics day",
+    "я (логин GitHub)":
+        "me (GitHub login)",
+    "старший":
+        "senior",
+    "разработчики":
+        "developers",
+    "боты (не считаются в метриках)":
+        "bots (not counted in metrics)",
+    "логины в трекере и имена":
+        "tracker logins and names",
+    "трекер задач":
+        "issue tracker",
+    "сервер трекера (MCP из настроек движка)":
+        "tracker server (MCP from the engine settings)",
+    "проект":
+        "project",
+    "задача «застряла» через, дней":
+        "an issue is \"stuck\" after, days",
+    "статусы и поля задач (необязательно)":
+        "issue statuses and fields (optional)",
+    "инструменты чтения":
+        "reading tools",
+    "файл инструкции для трекера":
+        "tracker instructions file",
+    "локальный клон":
+        "local clone",
+    "движок":
+        "engine",
+    "модель":
+        "model",
+    "брать PR только с лейблом":
+        "only PRs with label",
+    "лейблы-статусы PR":
+        "PR status labels",
+    "файлы правил для ревью":
+        "rule files for review",
+    "писать в GitHub":
+        "write to GitHub",
+    "пропускать draft":
+        "skip drafts",
+    "не брать PR с лейблами":
+        "skip PRs with labels",
+    "лимит PR за прогон":
+        "PR limit per run",
+    "большой PR, строк":
+        "large PR, lines",
+    "лейбл при блокерах":
+        "label when there are blockers",
+    "лейбл, если можно мержить":
+        "label when it can be merged",
+    "маркер своих комментариев":
+        "marker of own comments",
+    "как у меня на хосте (плагины, навыки, хуки, MCP)":
+        "as on my host (plugins, skills, hooks, MCP)",
+    "плагины для ревью (Claude Code)":
+        "plugins for review (Claude Code)",
+    "субагентов на PR (0 — без них)":
+        "subagents per PR (0: none)",
+    "навыки ревью":
+        "review skills",
+    "навыки fix":
+        "fix skills",
+    "свой раздел «что проверить» (файл)":
+        "own \"what to check\" section (file)",
+    "дополнение к промпту ревью (файл)":
+        "addition to the review prompt (file)",
+    "дополнение к промпту fix (файл)":
+        "addition to the fix prompt (file)",
+    "+ вписать своё…":
+        "+ enter your own…",
+    "только у меня и только в этом проекте":
+        "only for me and only in this project",
+    "в репозитории — у всей команды после коммита":
+        "in the repository: for the whole team after a commit",
+    "у меня во всех проектах":
+        "for me in all projects",
+    "Ты запущен pullwarden {:%Y-%m-%d} ({:%A}) для руководителя команды. Работай без вопросов, всё решай сам.\nРазрешено только читать: репозиторий, GitHub через gh, трекер задач (если подключён). Ничего не публикуй и не меняй.\nВыведи только итоговый отчёт по шаблону шага «сводка», без промежуточных сообщений: всё, что ты напишешь, попадёт в отчёт.\n\n# Конфиг pullwarden\n```toml\n{}\n```\n\n# Результаты ревью (уже опубликованы pullwarden)\n{}\n":
+        "You were started by pullwarden on {:%Y-%m-%d} ({:%A}) for a team lead. Work without questions, decide everything yourself.\nYou may only read: the repository, GitHub through gh, the issue tracker (if connected). Do not publish or change anything.\nOutput only the final report following the template of the \"summary\" step, with no intermediate messages: everything you write goes into the report. Write in English.\n\n# pullwarden config\n```toml\n{}\n```\n\n# Review results (already published by pullwarden)\n{}\n",
+    "полный прогон: {} репозиториев, недельные метрики: {}":
+        "full run: {} repositories, weekly metrics: {}",
+    "трекер не используется":
+        "the tracker is not used",
+    "нет [tracker] token_cmd — откуда брать токен":
+        "no [tracker] token_cmd: where to take the token from",
+    "токен трекера не получен: {}":
+        "tracker token not received: {}",
+    "Трекер задач в этом прогоне недоступен: {}. Шаг трекера не выполняй, секции про задачи не выводи, в «Проблемах прогона» так и напиши.":
+        "The issue tracker is not available in this run: {}. Skip the tracker step, do not output the issue sections, and say exactly this in \"Run problems\".",
+    "трекер: ":
+        "tracker: ",
+    "MCP-сервера «{}» нет в настройках {} для {}":
+        "MCP server \"{}\" is not in the {} settings for {}",
+    "сводка: движок {}":
+        "summary: engine {}",
+    "движок вернул ошибку: {}":
+        "the engine returned an error: {}",
+    "# ПРОГОН СВОДКИ УПАЛ\n\n{}. Что вывела модель:\n\n{}\n\nРевью при этом выполнено, его журнал ниже.":
+        "# SUMMARY RUN FAILED\n\n{}. What the model output:\n\n{}\n\nThe review is done, its log is below.",
+    "сводка упала: {}":
+        "the summary failed: {}",
+    "токен получен":
+        "token received",
+    "сводка без заголовка — модель оборвалась, не выведя отчёт":
+        "a summary without a heading: the model stopped before the report",
+    "\n\nОтказы в правах при сводке: ":
+        "\n\nPermission denials in the summary: ",
+    "# ПРОГОН СВОДКИ УПАЛ\n\n{}\n\nРевью при этом выполнено, его журнал ниже.":
+        "# SUMMARY RUN FAILED\n\n{}\n\nThe review is done, its log is below.",
+    "{}\n\n## 7. Журнал ревью\n\nСводка: ${:.2f}. Полный отчёт ревью: `{}`\n\n":
+        "{}\n\n## 7. Review log\n\nSummary: ${:.2f}. Full review report: `{}`\n\n",
+    "(пусто)":
+        "(empty)",
+    "сводка: {}":
+        "summary: {}",
+    "пустой вывод":
+        "empty output",
+    "нет `{}`: {}":
+        "no `{}`: {}",
+    "gh: вход в GitHub":
+        "gh: GitHub login",
+    "gh не авторизован: `gh auth login`":
+        "gh is not authorized: `gh auth login`",
+    "{}: клон {}":
+        "{}: clone {}",
+    "нет каталога — поправь path в конфиге":
+        "no such folder, fix path in the config",
+    "{}: движок {}":
+        "{}: engine {}",
+    "трекер: MCP-сервер":
+        "tracker: MCP server",
+    "выбери сервер трекера в меню (Трекер → сервер)":
+        "choose the tracker server in the menu (Issue tracker → server)",
+    "{}: git-репозиторий":
+        "{}: git repository",
+    "path — не git-репозиторий":
+        "path is not a git repository",
+    "{}: remote на GitHub":
+        "{}: remote on GitHub",
+    "{}: git по HTTPS к GitHub":
+        "{}: git over HTTPS to GitHub",
+    "{}: проверка {}":
+        "{}: check {}",
+    "нет `{}` из [[repo]] checks — без неё fix не запушит правки":
+        "no `{}` from [[repo]] checks, fix will not push edits without it",
+    "трекер: не используется":
+        "tracker: not used",
+    "трекер: MCP-сервер {}":
+        "tracker: MCP server {}",
+    "нет в настройках {} для этого проекта — меню → Трекер → сервер":
+        "not in the {} settings for this project: menu → Issue tracker → server",
+    "трекер: read_tools и prompt_file":
+        "tracker: read_tools and prompt_file",
+    "для kind = mcp нужны read_tools (только чтение) и prompt_file (что проверять)":
+        "kind = mcp needs read_tools (read only) and prompt_file (what to check)",
+    "трекер: команда токена {}":
+        "tracker: token command {}",
+    "нет `{}` из [tracker] token_cmd":
+        "no `{}` from [tracker] token_cmd",
+    "трекер: token_cmd":
+        "tracker: token_cmd",
+    "трекер: инструкция {}":
+        "tracker: instructions {}",
+    "нет файла prompt_file":
+        "no prompt_file file",
+    "не хватает окружения:\n":
+        "the environment is incomplete:\n",
+    "установи и добавь в PATH":
+        "install it and add it to PATH",
+    ": сейчас поддерживается только GitHub":
+        ": only GitHub is supported now",
+    "{}: навык {}":
+        "{}: skill {}",
+    ": `gh auth setup-git` (fetch и push идут по HTTPS)":
+        ": `gh auth setup-git` (fetch and push go over HTTPS)",
+    "{}: файл промпта {}":
+        "{}: prompt file {}",
+    "нет файла":
+        "no such file",
+    "сводка: движок codex":
+        "summary: engine codex",
+    "сводку пишет движок первого репозитория, а codex её не умеет (gh в его песочнице не ограничить чтением) — поставь первым репозиторий с claude или opencode":
+        "the summary is written by the engine of the first repository, and codex cannot do it (gh cannot be limited to reading in its sandbox): put a repository with claude or opencode first",
+    "в клоне нет remote на github.com/":
+        "the clone has no remote on github.com/",
+    "git не достаёт https://github.com/":
+        "git cannot reach https://github.com/",
+    "движка":
+        "the engine",
+    "https://cli.github.com, затем `gh auth login`":
+        "https://cli.github.com, then `gh auth login`",
+    "https://developers.openai.com/codex (npm i -g @openai/codex), затем `codex login`":
+        "https://developers.openai.com/codex (npm i -g @openai/codex), then `codex login`",
+    "Node.js (https://nodejs.org): MCP-сервер трекера запускается через npx mcp-remote":
+        "Node.js (https://nodejs.org): the tracker's MCP server runs through npx mcp-remote",
+    "{}\nКомментарии к строкам: {}. Вердикт — в общем комментарии.":
+        "{}\nLine comments: {}. The verdict is in the general comment.",
+    "ОШИБКА":
+        "ERROR",
+    "блок {}":
+        "block {}",
+    "без парного маркера или с неверным заголовком, не опубликован":
+        "no matching marker or a wrong header, not published",
+    "строки #{} ({})":
+        "lines #{} ({})",
+    "ПРОПУЩЕН":
+        "SKIPPED",
+    "запись в GitHub выключена":
+        "GitHub writes are off",
+    "общий комментарий не опубликован":
+        "the general comment was not published",
+    "head сменился за прогон ({} → {}), эти файлы с тех пор изменились или историю ветки переписали":
+        "head changed during the run ({} → {}): these files changed since or the branch history was rewritten",
+    "комментарий":
+        "comment",
+    "замечание #{}: {}":
+        "note #{}: {}",
+    "замечание #{}":
+        "note #{}",
+    "лейбл #{} «{}»":
+        "label #{} \"{}\"",
+    "ОТКЛОНЕНО":
+        "REJECTED",
+    "не из labels_on_blockers/labels_on_merge_ok":
+        "not one of labels_on_blockers/labels_on_merge_ok",
+    "комментарий в чужой PR #{}":
+        "comment to another PR #{}",
+    "ревью шло по #{}":
+        "the review was for #{}",
+    "комментарий #{}":
+        "comment #{}",
+    "строки #{}":
+        "lines #{}",
+    "не прочитал диф или head: {}":
+        "could not read the diff or head: {}",
+    "{}; шлю по одному":
+        "{}; sending one by one",
+    "файл":
+        "file",
+    "лейбл #{} +«{}»":
+        "label #{} +\"{}\"",
+    "{}; review мог создаться — проверь PR, по одному не шлём":
+        "{}; the review may have been created, check the PR, not sending one by one",
+    "## Субагенты\n\nЗапусти субагентов (инструмент Agent), не больше {}: {}. Каждый — независимая проверка одной стороны PR, которая в нём есть (ошибки и их обработка, тесты, правила репозитория, типы, комментарии — выбери самые важные для этого дифа). Каждому передай номер PR, PRSHA, что читать в `.pullwarden-pr/` и его сторону; пусть вернёт находки с файлом и строкой в версии ветки. Находки сведи сам: дубли и ложные убери, итог — в формате ниже. Не запускать можно, только если PR — одни тесты, документация или конфиги; тогда в отчёте напиши почему. {}-й запуск субагента прерывает ревью целиком.\n":
+        "## Subagents\n\nStart subagents (the Agent tool), at most {}: {}. Each is an independent check of one side of the PR that is present in it (bugs and error handling, tests, repository rules, types, comments: choose the most important for this diff). Give each the PR number, PRSHA, what to read in `.pullwarden-pr/` and its side; ask for findings with file and line in the branch version. Merge the findings yourself: remove duplicates and false ones, output in the format below. You may skip them only if the PR is just tests, documentation or configs; then say why in the report. Starting subagent number {} aborts the whole review.\n",
+    "агенты ревью из подключённых плагинов: {}":
+        "review agents from the connected plugins: {}",
+    "субагент общего назначения с одной стороной проверки из навыков выше":
+        "a general-purpose subagent with one side of the check from the skills above",
+    "файлов правил не указано — опирайся на общепринятые практики":
+        "no rule files are set, rely on common practice",
+    "Лейблы в этом репозитории не задаются — блоки LABEL не выводи.":
+        "Labels are not used in this repository: do not output LABEL blocks.",
+    "\nPR большой ({} строк при пороге {}): не читай диф целиком сразу — иди по файлам, начиная с миграций, контроллеров, сервисов и моделей. В отчёте и в подписи COMMENT обязательно отметь «большой PR, прочитан частично» и что именно прочитано.\n":
+        "\nThe PR is large ({} lines, threshold {}): do not read the whole diff at once, go file by file, starting with migrations, controllers, services and models. In the report and in the COMMENT signature be sure to say \"large PR, read partially\" and what exactly was read.\n",
+    "▶ ревью {}#{}":
+        "▶ review {}#{}",
+    "| Операция | Статус | Результат |":
+        "| Operation | Status | Result |",
+    "**Слей:** {}":
+        "**Merge:** {}",
+    "#{} в очереди (лимит {})":
+        "#{} queued (limit {})",
+    "; иначе строку LABEL не выводи.":
+        "; otherwise do not output a LABEL line.",
+    "упавших проверок с логами нет\n":
+        "no failed checks with logs\n",
+    "конфликтов нет\n":
+        "no conflicts\n",
+    "Общий комментарий не опубликован, отправить: `gh pr comment {} --repo {} --body-file {}`":
+        "The general comment was not published, to send it: `gh pr comment {} --repo {} --body-file {}`",
+    "Комментарии на строках не опубликованы ({}), проверь PR и отправь: `gh api -X POST repos/{}/pulls/{}/reviews --input {}`":
+        "Line comments were not published ({}), check the PR and send them: `gh api -X POST repos/{}/pulls/{}/reviews --input {}`",
+    "◀ {}#{} готово, ${:.2f}":
+        "◀ {}#{} done, ${:.2f}",
+    "_Не подключено: {}_":
+        "_Not connected: {}_",
+    "| — | — | записей не было |":
+        "| — | — | nothing was written |",
+    "<details><summary>Не опубликовано: {}</summary>":
+        "<details><summary>Not published: {}</summary>",
+    "**Ждут:** {}":
+        "**Waiting:** {}",
+    "**Доработки:** {}":
+        "**Changes needed:** {}",
+    "**Без вердикта (упало или модель не вывела):** {}":
+        "**No verdict (failed or the model did not output one):** {}",
+    "{}: в ревью {}, пропущено {}":
+        "{}: to review {}, skipped {}",
+    "### Дополнительно от команды\n\n":
+        "### From the team\n\n",
+    "Лейбл-статус: ":
+        "Status label: ",
+    "прочитан частично (большой PR)":
+        "read partially (large PR)",
+    "полностью":
+        "in full",
+    ", вопросы к {}":
+        ", questions to {}",
+    "КОНФЛИКТЫ с базой:\n":
+        "CONFLICTS with the base:\n",
+    ", субагентов {}":
+        ", subagents {}",
+    "Субагенты ({} из {}): ":
+        "Subagents ({} of {}): ",
+    "Ошибки инструментов (ревью могло опираться на неполные данные):":
+        "Tool errors (the review may rely on incomplete data):",
+    "Отказы в правах (если ревью чего-то не хватило — смотри здесь):":
+        "Permission denials (if the review lacked something, look here):",
+    "**Проверено {} PR: ✅ готово {}, ⏳ ждут {}, ❌ с доработками {}":
+        "**Reviewed {} PRs: ✅ ready {}, ⏳ waiting {}, ❌ changes needed {}",
+    "нечего":
+        "nothing",
+    "- {}: в ревью {}":
+        "- {}: to review {}",
+    "#{} лейбл {}":
+        "#{} label {}",
+    "{}\nКомментарии к строкам: {}.":
+        "{}\nLine comments: {}.",
+    "**Движок вернул ошибку:** {}":
+        "**The engine returned an error:** {}",
+    "Поток: `{}`":
+        "Stream: `{}`",
+    ", без вердикта {}":
+        ", no verdict {}",
+    "; пропущены: {}":
+        "; skipped: {}",
+    "#{} head {} уже проверен":
+        "#{} head {} already reviewed",
+    "вердикт {} → строка `<<<LABEL {}: {}>>>`":
+        "verdict {} → line `<<<LABEL {}: {}>>>`",
+    "=== {}: лог не получен: {}":
+        "=== {}: log not received: {}",
+    "**Ревью упало:** {}":
+        "**The review failed:** {}",
+    "# Ревью {}{}\n\n":
+        "# Review {}{}\n\n",
+    "#{} без новых коммитов с ревью {}":
+        "#{} no new commits since the review {}",
+    "[Unit]\nDescription=pullwarden: ревью PR\n\n[Service]\nType=oneshot\nExecStart={}\nEnvironment=PATH={}\n":
+        "[Unit]\nDescription=pullwarden: PR review\n\n[Service]\nType=oneshot\nExecStart={}\nEnvironment=PATH={}\n",
+    "[Unit]\nDescription=pullwarden: ревью PR по расписанию\n\n[Timer]\nOnCalendar={} *-*-* {:02d}:{:02d}:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n":
+        "[Unit]\nDescription=pullwarden: scheduled PR review\n\n[Timer]\nOnCalendar={} *-*-* {:02d}:{:02d}:00\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+    "{}: снято":
+        "{}: removed",
+    "cron: строка добавлена в crontab":
+        "cron: line added to crontab",
+    "{}: установлено":
+        "{}: installed",
+    "cron: строка удалена":
+        "cron: line removed",
+    "время расписания «{}» — нужно ЧЧ:ММ":
+        "schedule time \"{}\": HH:MM is required",
+    "дни расписания: {}; можно {}":
+        "schedule days: {}; allowed: {}",
+    "{}: установлено ":
+        "{}: installed ",
+    "{}: `{}` не прошла: {}":
+        "{}: `{}` failed: {}",
+    "\nвозможно, нет пользовательской шины systemd (ssh/WSL): `loginctl enable-linger`":
+        "\nthere may be no systemd user bus (ssh/WSL): `loginctl enable-linger`",
+    "## Навыки\n\nПрименяй каждый к дифу PR, находки из них — в общие уровни и формат ниже.":
+        "## Skills\n\nApply each to the PR diff; its findings use the common levels and format below.",
+    "навык «{}» не найден: встроенные — {}; свой — путь к папке с SKILL.md":
+        "skill \"{}\" not found: built in: {}; your own: a path to a folder with SKILL.md",
+    "навык {}: нет файла {}":
+        "skill {}: no file {}",
+    "не разобрать значение в строке {}":
+        "cannot parse the value on line {}",
+    "значение {!r} не поддерживается редактором":
+        "value {!r} is not supported by the editor",
+    "готово, отчёт: {}":
+        "done, report: {}",
+    "прогон pullwarden уже идёт — смотри его ход: pullwarden watch":
+        "a pullwarden run is already in progress, follow it: pullwarden watch",
+    "✗ прогон дольше {} мин: останавливаю агентов ({})":
+        "✗ the run exceeds {} min: stopping the agents ({})",
+    "Прогон {} оборван по таймауту":
+        "Run {} stopped by timeout",
+    "Отчёт {} {} готов":
+        "Report {} {} is ready",
+    "Прогон {} неудачен: {}":
+        "Run {} was unsuccessful: {}",
+    "# ПРОГОН УПАЛ ({}, {})\n\n{}: {}\n\n## Ход прогона\n\n```\n{}```\n\n## Трассировка\n\n```\n{}```\n":
+        "# RUN FAILED ({}, {})\n\n{}: {}\n\n## Progress\n\n```\n{}```\n\n## Traceback\n\n```\n{}```\n",
+    "✗ прогон упал: {}":
+        "✗ the run failed: {}",
+    "Прогон {} упал: {}":
+        "Run {} failed: {}",
+    "движок «{}» не поддерживается, есть: {}":
+        "engine \"{}\" is not supported, available: {}",
+    "сбой сервера модели, повтор через {} с: {}":
+        "model server failure, retrying in {} s: {}",
+    "превышен лимит субагентов ({}): {}":
+        "subagent limit exceeded ({}): {}",
+    "claude завершился с кодом {} без ответа (таймаут {} с?)":
+        "claude exited with code {} without an answer (timeout {} s?)",
+    "сводка движком codex не поддерживается: в его песочнице нельзя оставить gh только на чтение — для сводки поставь первому репозиторию claude или opencode":
+        "the codex engine does not support the summary: its sandbox cannot leave gh read-only, use claude or opencode for the first repository",
+    "codex завершился с кодом {} без ответа":
+        "codex exited with code {} without an answer",
+    "opencode завершился с кодом {} без ответа":
+        "opencode exited with code {} without an answer",
+    "строка кода":
+        "line",
+}

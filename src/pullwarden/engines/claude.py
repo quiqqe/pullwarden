@@ -12,6 +12,7 @@ import tempfile
 
 from . import SUMMARY_BASH, Engine, Mode, Policy, Result
 from ._proc import stream
+from ..i18n import _t
 
 # всегда закрыто: публикация наружу, планировщики; секреты в ~ — явно, поверх того, что вне рабочего каталога Claude Code
 # и так не читает без разрешения. Субагенты (Agent) — только в ревью и только при лимите > 0: права они наследуют
@@ -136,11 +137,11 @@ class Claude(Engine):
         try:
             code = stream(cmd, policy.workdir, env, prompt, raw_path, timeout, on_event)
         except _Limit:  # stream уже погасил агента вместе с субагентами
-            res.error = f"превышен лимит субагентов ({policy.subagents}): {', '.join(res.subagents)}"
+            res.error = _t("превышен лимит субагентов ({}): {}", policy.subagents, ', '.join(res.subagents))
             return res
         finally:
             if mcp:
                 os.unlink(mcp_path)
         if code and not res.text:
-            raise RuntimeError(f"claude завершился с кодом {code} без ответа (таймаут {timeout} с?)")
+            raise RuntimeError(_t("claude завершился с кодом {} без ответа (таймаут {} с?)", code, timeout))
         return res

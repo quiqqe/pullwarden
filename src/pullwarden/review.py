@@ -14,6 +14,8 @@ from . import blocks, engines, github, gitws, hostenv, skills, util
 from .config import Repo
 from .engines import Mode, Policy
 from .publish import Outcome, publish
+from . import i18n
+from .i18n import _t
 
 PARALLEL = 3
 
@@ -70,63 +72,66 @@ def candidates(repo: Repo, nodes: list[dict], me: str, seen: dict | None = None)
         if repo.skip_drafts and p["isDraft"]:
             skip.append(f"#{p['number']} draft")
         elif labels & set(repo.skip_labels):
-            skip.append(f"#{p['number']} лейбл {', '.join(sorted(labels & set(repo.skip_labels)))}")
+            skip.append(_t("#{} лейбл {}", p['number'], ', '.join(sorted(labels & set(repo.skip_labels)))))
         elif seen.get(f"{repo.name}#{p['number']}") == p["headRefOid"]:
-            skip.append(f"#{p['number']} head {p['headRefOid'][:7]} уже проверен")
+            skip.append(_t("#{} head {} уже проверен", p['number'], p['headRefOid'][:7]))
         elif f"{repo.name}#{p['number']}" not in seen and reviewed and committed <= reviewed:
-            skip.append(f"#{p['number']} без новых коммитов с ревью {reviewed[:10]}")
+            skip.append(_t("#{} без новых коммитов с ревью {}", p['number'], reviewed[:10]))
         else:
             take.append(dict(p, _reviewed=reviewed))
     take.sort(key=lambda p: (bool(p["_reviewed"]), p["createdAt"]))
     for p in take[repo.max_prs:]:
-        skip.append(f"#{p['number']} в очереди (лимит {repo.max_prs})")
+        skip.append(_t("#{} в очереди (лимит {})", p['number'], repo.max_prs))
     return take[:repo.max_prs], skip
 
 
-CHECK, OUTPUT = "## Что проверить\n", "## Что вывести\n"
+SECTIONS = {"ru": ("## Что проверить\n", "## Что вывести\n"), "en": ("## What to check\n", "## What to output\n")}
 
 
 def _custom(text: str, repo: Repo) -> str:
     """Свой раздел «что проверить» вместо стандартного и/или дополнение к нему; формат ответа остаётся нашим."""
+    CHECK, OUTPUT = SECTIONS[i18n.lang()]
     head, rest = text.split(CHECK, 1)
     check, tail = rest.split(OUTPUT, 1)
     if repo.review_prompt:
         check = Path(repo.review_prompt).expanduser().read_text(encoding="utf-8").strip() + "\n\n"
     if repo.review_extra:
-        check += "### Дополнительно от команды\n\n" + Path(repo.review_extra).expanduser().read_text(encoding="utf-8").strip() + "\n\n"
+        check += _t("### Дополнительно от команды\n\n") + Path(repo.review_extra).expanduser().read_text(encoding="utf-8").strip() + "\n\n"
     return head + CHECK + check + OUTPUT + tail
 
 
 def subagents_note(repo: Repo, agents: list[str]) -> str:
     if repo.subagents <= 0:
         return ""
-    which = (f"агенты ревью из подключённых плагинов: {', '.join(f'`{a}`' for a in agents)}" if agents
-             else "субагент общего назначения с одной стороной проверки из навыков выше")
-    return (f"## Субагенты\n\nЗапусти субагентов (инструмент Agent), не больше {repo.subagents}: {which}. Каждый — независимая "
-            "проверка одной стороны PR, которая в нём есть (ошибки и их обработка, тесты, правила репозитория, типы, "
-            "комментарии — выбери самые важные для этого дифа). Каждому передай номер PR, PRSHA, что читать в "
-            "`.pullwarden-pr/` и его сторону; пусть вернёт находки с файлом и строкой в версии ветки. Находки сведи сам: "
-            "дубли и ложные убери, итог — в формате ниже. Не запускать можно, только если PR — одни тесты, документация "
-            f"или конфиги; тогда в отчёте напиши почему. {repo.subagents + 1}-й запуск субагента прерывает ревью целиком.\n")
+    which = (_t("агенты ревью из подключённых плагинов: {}", ', '.join(f'`{a}`' for a in agents)) if agents
+             else _t("субагент общего назначения с одной стороной проверки из навыков выше"))
+    return (_t("## Субагенты\n\nЗапусти субагентов (инструмент Agent), не больше {}: {}. Каждый — "
+               "независимая проверка одной стороны PR, которая в нём есть (ошибки и их обработка, "
+               "тесты, правила репозитория, типы, комментарии — выбери самые важные для этого дифа). "
+               "Каждому передай номер PR, PRSHA, что читать в `.pullwarden-pr/` и его сторону; пусть "
+               "вернёт находки с файлом и строкой в версии ветки. Находки сведи сам: дубли и ложные "
+               "убери, итог — в формате ниже. Не запускать можно, только если PR — одни тесты, "
+               "документация или конфиги; тогда в отчёте напиши почему. {}-й запуск субагента прерывает "
+               "ревью целиком.\n", repo.subagents, which, repo.subagents + 1))
 
 
 def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents: list[str] | None = None) -> str:
-    rules = ", ".join(f"`{r}`" for r in repo.rules) or "файлов правил не указано — опирайся на общепринятые практики"
+    rules = ", ".join(f"`{r}`" for r in repo.rules) or _t("файлов правил не указано — опирайся на общепринятые практики")
     labels = {"❌": repo.labels_on_blockers, "✅": repo.labels_on_merge_ok}
-    label_note = ("Лейбл-статус: " + "; ".join(f"вердикт {v} → строка `<<<LABEL {pr['number']}: {name}>>>`"
-                                               for v, name in labels.items() if name) + "; иначе строку LABEL не выводи."
-                  if any(labels.values()) else "Лейблы в этом репозитории не задаются — блоки LABEL не выводи.")
+    label_note = (_t("Лейбл-статус: ") + "; ".join(_t("вердикт {} → строка `<<<LABEL {}: {}>>>`", v, pr['number'], name)
+                                               for v, name in labels.items() if name) + _t("; иначе строку LABEL не выводи.")
+                  if any(labels.values()) else _t("Лейблы в этом репозитории не задаются — блоки LABEL не выводи."))
     size = (info or {}).get("size") or (pr.get("additions") or 0) + (pr.get("deletions") or 0)
     big = size > repo.big_pr_lines
-    big_note = (f"\nPR большой ({size} строк при пороге {repo.big_pr_lines}): не читай диф целиком сразу — иди по файлам, "
-                "начиная с миграций, контроллеров, сервисов и моделей. В отчёте и в подписи COMMENT обязательно отметь "
-                "«большой PR, прочитан частично» и что именно прочитано.\n") if big else ""
-    text = files("pullwarden").joinpath("prompts/review.md").read_text(encoding="utf-8").format(
+    big_note = (_t("\nPR большой ({} строк при пороге {}): не читай диф целиком сразу — иди по файлам, "
+                   "начиная с миграций, контроллеров, сервисов и моделей. В отчёте и в подписи COMMENT "
+                   "обязательно отметь «большой PR, прочитан частично» и что именно прочитано.\n", size, repo.big_pr_lines)) if big else ""
+    text = i18n.prompt("review").format(
         pr=pr["number"], title=pr["title"], repo=repo.name, head=pr["headRefOid"], head_ref=pr["headRefName"],
         marker=repo.marker, rules=rules, skills=skills.section(repo.skills) + subagents_note(repo, agents or []),
         date=datetime.now().strftime("%Y-%m-%d"),
-        label_note=label_note, big_note=big_note, checked="прочитан частично (большой PR)" if big else "полностью",
-        questions=f", вопросы к {me}" if me else "")
+        label_note=label_note, big_note=big_note, checked=_t("прочитан частично (большой PR)") if big else _t("полностью"),
+        questions=_t(", вопросы к {}", me) if me else "")
     return _custom(text, repo) if repo.review_prompt or repo.review_extra else text
 
 
@@ -191,10 +196,10 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str) -> dict:
             try:
                 logs.append(f"=== {chk.get('name')} ({m.group(1)}) ===\n" + github.gh("run", "view", m.group(1), "--repo", repo.name, "--log-failed")[-60000:])
             except github.GhError as e:
-                logs.append(f"=== {chk.get('name')}: лог не получен: {e}")
-    (data / "ci-failed.log").write_text("\n\n".join(logs) or "упавших проверок с логами нет\n", encoding="utf-8")
+                logs.append(_t("=== {}: лог не получен: {}", chk.get('name'), e))
+    (data / "ci-failed.log").write_text("\n\n".join(logs) or _t("упавших проверок с логами нет\n"), encoding="utf-8")
     merge = gitws.wgit(ctx, "merge-tree", "--write-tree", "--name-only", base, head)
-    (data / "conflicts.txt").write_text(("конфликтов нет\n" if merge.returncode == 0 else "КОНФЛИКТЫ с базой:\n" + merge.stdout),
+    (data / "conflicts.txt").write_text((_t("конфликтов нет\n") if merge.returncode == 0 else _t("КОНФЛИКТЫ с базой:\n") + merge.stdout),
                                         encoding="utf-8")
     return {"base": base, "mb": mb, "size": (pr.get("additions") or 0) + (pr.get("deletions") or 0)}
 
@@ -206,14 +211,14 @@ def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
     if out.held_comment:
         f = base.with_suffix(".md")
         f.write_text(out.held_comment if out.held_comment.startswith(repo.marker) else f"{repo.marker}\n{out.held_comment}", encoding="utf-8")
-        lines += ["", f"Общий комментарий не опубликован, отправить: `gh pr comment {n} --repo {repo.name} --body-file {f}`"]
+        lines += ["", _t("Общий комментарий не опубликован, отправить: `gh pr comment {} --repo {} --body-file {}`", n, repo.name, f)]
     if out.held_lines:
         f = base.with_suffix(".review.json")
         f.write_text(json.dumps({"commit_id": out.held_sha, "event": "COMMENT", "comments": out.held_lines,
-                                 "body": f"{repo.marker}\nКомментарии к строкам: {len(out.held_lines)}."}, ensure_ascii=False, indent=1),
+                                 "body": _t("{}\nКомментарии к строкам: {}.", repo.marker, len(out.held_lines))}, ensure_ascii=False, indent=1),
                      encoding="utf-8")
-        lines += ["", f"Комментарии на строках не опубликованы ({len(out.held_lines)}), проверь PR и отправь: "
-                      f"`gh api -X POST repos/{repo.name}/pulls/{n}/reviews --input {f}`"]
+        lines += ["", _t("Комментарии на строках не опубликованы ({}), проверь PR и отправь: `gh api -X POST "
+                         "repos/{}/pulls/{}/reviews --input {}`", len(out.held_lines), repo.name, n, f)]
     return lines
 
 
@@ -222,7 +227,7 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> lis
     raw = state_dir("reports") / f"{stamp}-{repo.name.replace('/', '_')}-{n}.jsonl"
     raw.parent.mkdir(parents=True, exist_ok=True)
     lines = [f"## {repo.name}#{n}: {pr['title']}", ""]
-    util.progress(f"▶ ревью {repo.name}#{n}")
+    util.progress(_t("▶ ревью {}#{}", repo.name, n))
     wt, ref = str(gitws.wt_root(repo) / f"review-{n}"), f"refs/pullwarden/review-{n}"
     if os.path.exists(wt):
         gitws.remove(repo, wt, ref)  # от прогона, убитого посреди ревью: там только данные, правок в нём не бывает
@@ -234,30 +239,30 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> lis
                                 model=repo.model, raw_path=str(raw), note=lambda m: util.progress(f"  {repo.name}#{n}: {m}"))
     except Exception as e:  # один упавший PR не роняет остальные
         util.progress(f"✗ {repo.name}#{n}: {e}")
-        return lines + [f"**Ревью упало:** {e}"], False, ""
+        return lines + [_t("**Ревью упало:** {}", e)], False, ""
     finally:
         gitws.remove(repo, wt, ref)
         gitws.sh("git", "update-ref", "-d", f"{ref}-base", cwd=repo.path)
-    util.progress(f"◀ {repo.name}#{n} готово, ${res.cost:.2f}" + (f", субагентов {len(res.subagents)}" if res.subagents else ""))
-    lines += [f"_Не подключено: {'; '.join(problems)}_", ""] if problems else []
+    util.progress(_t("◀ {}#{} готово, ${:.2f}", repo.name, n, res.cost) + (_t(", субагентов {}", len(res.subagents)) if res.subagents else ""))
+    lines += [_t("_Не подключено: {}_", '; '.join(problems)), ""] if problems else []
     if res.error:
-        return lines + [f"**Движок вернул ошибку:** {res.error[:500]}", "", f"Поток: `{raw}`"], False, ""
+        return lines + [_t("**Движок вернул ошибку:** {}", res.error[:500]), "", _t("Поток: `{}`", raw)], False, ""
     parsed = blocks.parse(res.text)
     out = Outcome()
     publish(repo, n, parsed, out, dry)
-    lines += [parsed.text.strip(), "", "| Операция | Статус | Результат |", "|---|---|---|"]
-    lines += [f"| {w} | {s} | {r.replace('|', '/')} |" for w, s, r in out.ops] or ["| — | — | записей не было |"]
+    lines += [parsed.text.strip(), "", _t("| Операция | Статус | Результат |"), "|---|---|---|"]
+    lines += [f"| {w} | {s} | {r.replace('|', '/')} |" for w, s, r in out.ops] or [_t("| — | — | записей не было |")]
     if res.subagents:
-        lines += ["", f"Субагенты ({len(res.subagents)} из {repo.subagents}): " + ", ".join(f"`{x}`" for x in res.subagents)]
+        lines += ["", _t("Субагенты ({} из {}): ", len(res.subagents), repo.subagents) + ", ".join(f"`{x}`" for x in res.subagents)]
     if res.errors:
-        lines += ["", "Ошибки инструментов (ревью могло опираться на неполные данные):"] + [f"- `{e}`" for e in res.errors[:15]]
+        lines += ["", _t("Ошибки инструментов (ревью могло опираться на неполные данные):")] + [f"- `{e}`" for e in res.errors[:15]]
     if res.denied:
-        lines += ["", "Отказы в правах (если ревью чего-то не хватило — смотри здесь):"] + [f"- `{d[:160]}`" for d in res.denied[:10]]
+        lines += ["", _t("Отказы в правах (если ревью чего-то не хватило — смотри здесь):")] + [f"- `{d[:160]}`" for d in res.denied[:10]]
     lines += held_files(repo, n, out, stamp)
     for what, text in out.unposted:
-        lines += ["", f"<details><summary>Не опубликовано: {what}</summary>", "", text.strip(), "", "</details>"]
-    lines.append(f"\nСтоимость: ${res.cost:.2f}. Поток: `{raw}`")
-    m = re.search(r"Вердикт:?\**\s*(❌|⏳|✅)", parsed.text)
+        lines += ["", _t("<details><summary>Не опубликовано: {}</summary>", what), "", text.strip(), "", "</details>"]
+    lines.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res.cost, raw))
+    m = re.search(r"(?:Вердикт|Verdict):?\**\s*(❌|⏳|✅)", parsed.text)
     return lines, bool(parsed.text.strip()), m.group(1) if m else ""
 
 
@@ -269,12 +274,12 @@ def summary(jobs: list, results: list) -> list[str]:
         by[r[2]].append(f"{repo.name}#{pr['number']}" + (f" ({who})" if r[2] == "❌" and who else ""))
     if not jobs:
         return []
-    out = [f"**Проверено {len(jobs)} PR: ✅ готово {len(by['✅'])}, ⏳ ждут {len(by['⏳'])}, ❌ с доработками {len(by['❌'])}"
-           + (f", без вердикта {len(by[''])}" if by[""] else "") + ".**",
-           f"**Слей:** {', '.join(by['✅']) or 'нечего'}"]
-    out += [f"**Ждут:** {', '.join(by['⏳'])}"] if by["⏳"] else []
-    out += [f"**Доработки:** {', '.join(by['❌'])}"] if by["❌"] else []
-    out += [f"**Без вердикта (упало или модель не вывела):** {', '.join(by[''])}"] if by[""] else []
+    out = [_t("**Проверено {} PR: ✅ готово {}, ⏳ ждут {}, ❌ с доработками {}", len(jobs), len(by['✅']), len(by['⏳']), len(by['❌']))
+           + (_t(", без вердикта {}", len(by[''])) if by[""] else "") + ".**",
+           _t("**Слей:** {}", ', '.join(by['✅']) or _t("нечего"))]
+    out += [_t("**Ждут:** {}", ', '.join(by['⏳']))] if by["⏳"] else []
+    out += [_t("**Доработки:** {}", ', '.join(by['❌']))] if by["❌"] else []
+    out += [_t("**Без вердикта (упало или модель не вывела):** {}", ', '.join(by['']))] if by[""] else []
     return out + [""]
 
 
@@ -291,9 +296,9 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
             take, skip = nodes, []
         else:
             take, skip = candidates(repo, github.open_prs(repo.name, repo.label, state_dir("cache")), me)
-        util.progress(f"{repo.name}: в ревью {len(take)}, пропущено {len(skip)}")
-        header.append(f"- {repo.name}: в ревью {', '.join('#' + str(p['number']) for p in take) or 'нет'}"
-                      + (f"; пропущены: {'; '.join(skip)}" if skip else ""))
+        util.progress(_t("{}: в ревью {}, пропущено {}", repo.name, len(take), len(skip)))
+        header.append(_t("- {}: в ревью {}", repo.name, ', '.join('#' + str(p['number']) for p in take) or _t("нет"))
+                      + (_t("; пропущены: {}", '; '.join(skip)) if skip else ""))
         jobs += [(repo, p) for p in take]
     with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
         results = list(ex.map(lambda j: review_one(j[0], j[1], dry, stamp, me), jobs))
@@ -303,6 +308,6 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
     header = summary(jobs, results) + header
     report = state_dir("reports") / f"review-{stamp}.md"
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(f"# Ревью {stamp}{' (сухой режим)' if dry else ''}\n\n" + "\n".join(header) + "\n\n"
+    report.write_text(_t("# Ревью {}{}\n\n", stamp, _t(" (сухой режим)") if dry else '') + "\n".join(header) + "\n\n"
                       + "\n\n".join("\n".join(s) for s in sections) + "\n", encoding="utf-8")
     return report

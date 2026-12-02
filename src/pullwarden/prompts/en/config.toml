@@ -1,0 +1,22 @@
+# pullwarden config. Documentation: README.md in the pullwarden repository.
+
+[ui]
+language = "en"                      # en | ru: menu, messages, prompts and PR comments
+
+[schedule]
+time = "12:00"                       # daily review run; empty: no schedule
+days = ["mon", "tue", "wed", "thu", "fri", "sat"]
+weekly_day = "mon"                   # on this day the full run adds weekly metrics
+
+[team]                               # for the summary and metrics; may be left empty
+me = ""                              # your GitHub login
+devs = []
+bots = []                            # whose reviews and PRs are not counted in metrics
+people = []                          # [{github = "login", tracker = "login", name = "Name"}]
+
+[tracker]                            # issue tracker in the full run, through MCP, read only
+kind = "none"                        # none: no tracker; youtrack; mcp: any other (Jira, your own…)
+# server = "youtrack"                # MCP server from your engine's settings
+# project = ""
+# stuck_days = 3
+# for kind = "mcp": read_tools = ["search", "get_issue"], prompt_file = "~/pullwarden/jira.md"

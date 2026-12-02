@@ -1,0 +1,9 @@
+
+[[repo]]
+name = "owner/repo"                  # repository on GitHub
+path = "~/projects/repo"             # local clone
+engine = "claude"                    # claude | opencode | codex
+model = ""                           # empty: the engine's default model
+label = ""                           # only PRs with this label
+rules = ["CLAUDE.md", "AGENTS.md"]   # rule files of the repository, paths from the clone root
+comment = true                       # false: write nothing to GitHub, report only

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from .i18n import _t
 
 # плагины, которые советуем для ревью: агенты под разные стороны PR; ставит человек из меню, ничего не встроено
 RECOMMENDED = {"pr-review-toolkit@claude-plugins-official":
@@ -101,8 +102,8 @@ def install(plugin_id: str, scope: str, clone: str) -> str:
                        cwd=os.path.expanduser(clone), capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=300)
     if r.returncode != 0:
-        raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or f"claude plugin install: код {r.returncode}")
-    return (r.stdout or "установлено").strip().splitlines()[-1]
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:] or _t("claude plugin install: код {}", r.returncode))
+    return (r.stdout or _t("установлено")).strip().splitlines()[-1]
 
 
 def plugin_agents(path: str) -> list[str]:
@@ -140,7 +141,7 @@ def for_run(repo) -> tuple[list[str], list, list[str], list[str]]:
         for pid in dict.fromkeys(wanted):
             p = known.get(pid)
             if not (p and p.path):
-                problems.append(f"плагин {pid} не установлен — меню: «плагины для ревью»")
+                problems.append(_t("плагин {} не установлен — меню: «плагины для ревью»", pid))
                 continue
             dirs.append(p.path)
             agents += plugin_agents(p.path)

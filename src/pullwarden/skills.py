@@ -11,6 +11,8 @@ import re
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
+from . import i18n
+from .i18n import _t
 
 BUILTIN_REVIEW = ["correctness", "silent-failures", "test-quality"]
 
@@ -34,12 +36,12 @@ def load(name: str) -> Skill:
         p = Path(name).expanduser()
         p = p / "SKILL.md" if p.is_dir() else p
         if not p.is_file():
-            raise ValueError(f"навык {name}: нет файла {p}")
+            raise ValueError(_t("навык {}: нет файла {}", name, p))
         return parse(p.read_text(encoding="utf-8"), p.parent.name)
-    builtin = files("pullwarden").joinpath(f"skills/{name}/SKILL.md")
+    builtin = files("pullwarden").joinpath(f"skills/{name}/SKILL.{i18n.lang()}.md")
     if not builtin.is_file():
         known = ", ".join(sorted(x.name for x in files("pullwarden").joinpath("skills").iterdir() if x.is_dir()))
-        raise ValueError(f"навык «{name}» не найден: встроенные — {known}; свой — путь к папке с SKILL.md")
+        raise ValueError(_t("навык «{}» не найден: встроенные — {}; свой — путь к папке с SKILL.md", name, known))
     return parse(builtin.read_text(encoding="utf-8"), name)
 
 
@@ -48,6 +50,6 @@ def section(names: list[str]) -> str:
     skills = [load(n) for n in names]
     if not skills:
         return ""
-    parts = ["## Навыки\n\nПрименяй каждый к дифу PR, находки из них — в общие уровни и формат ниже."]
+    parts = [_t("## Навыки\n\nПрименяй каждый к дифу PR, находки из них — в общие уровни и формат ниже.")]
     parts += [f"### {s.name}{' — ' + s.description if s.description else ''}\n\n{s.body}" for s in skills]
     return "\n\n".join(parts) + "\n"

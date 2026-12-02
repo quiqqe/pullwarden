@@ -18,6 +18,7 @@ import tempfile
 
 from . import Engine, Mode, Policy, Result
 from ._proc import stream
+from ..i18n import _t
 
 SHADOW = (".codex",)  # конфиг и правила Codex из ветки PR — не для нашего запуска
 PROFILE = "pullwarden"
@@ -58,8 +59,8 @@ class Codex(Engine):
 
     def command(self, policy: Policy, model: str) -> list[str]:
         if policy.mode is Mode.SUMMARY:
-            raise RuntimeError("сводка движком codex не поддерживается: в его песочнице нельзя оставить gh только на чтение "
-                               "— для сводки поставь первому репозиторию claude или opencode")
+            raise RuntimeError(_t("сводка движком codex не поддерживается: в его песочнице нельзя оставить gh только на "
+                                  "чтение — для сводки поставь первому репозиторию claude или opencode"))
         return ([shutil.which("codex") or "codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
                  "--skip-git-repo-check", "-C", policy.workdir, *config_args(policy)]
                 + (["-m", model] if model else []) + ["-"])  # промпт — из stdin: длинный текст не в аргументах
@@ -110,5 +111,5 @@ class Codex(Engine):
         if not done[0] and not res.error and last_error[0]:
             res.error = last_error[0]
         if code and not res.text and not res.error:
-            raise RuntimeError(f"codex завершился с кодом {code} без ответа")
+            raise RuntimeError(_t("codex завершился с кодом {} без ответа", code))
         return res

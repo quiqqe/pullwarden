@@ -5,6 +5,7 @@ import sys
 import threading
 from datetime import datetime
 from pathlib import Path
+from .i18n import _t
 
 _lock = threading.Lock()
 _progress: Path | None = None
@@ -31,7 +32,7 @@ def finish_progress(report: Path | None) -> None:
     """Закрыть файл хода; второй вызов ничего не делает — `watch` выходит по «== END ==»."""
     global _progress
     if report:
-        progress(f"готово, отчёт: {report}")
+        progress(_t("готово, отчёт: {}", report))
     with _lock:
         if _progress and not _progress.read_text(encoding="utf-8").endswith("== END ==\n"):
             with open(_progress, "a", encoding="utf-8") as f:
@@ -133,7 +134,7 @@ def guarded(kind: str, reports: Path, body) -> Path:
     import traceback
     lock = RunLock(reports.parent / "run.lock")
     if not lock.acquire():
-        raise RuntimeError("прогон pullwarden уже идёт — смотри его ход: pullwarden watch")
+        raise RuntimeError(_t("прогон pullwarden уже идёт — смотри его ход: pullwarden watch"))
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
     start_progress(reports / f"{kind}-{stamp}.progress.log")
     awake = keep_awake()
@@ -142,8 +143,8 @@ def guarded(kind: str, reports: Path, body) -> Path:
         # сначала гасим агентов (с детьми): каждый запуск движка упадёт, а его finally уберёт токен, worktree,
         # спрятанный .opencode — прогон дойдёт до отчёта сам. Выход силой — только если и это не помогло за 2 минуты
         from .engines._proc import kill_all
-        progress(f"✗ прогон дольше {RUN_TIMEOUT // 60} мин: останавливаю агентов ({kill_all()})")
-        notify("pullwarden", f"Прогон {kind} оборван по таймауту")
+        progress(_t("✗ прогон дольше {} мин: останавливаю агентов ({})", RUN_TIMEOUT // 60, kill_all()))
+        notify("pullwarden", _t("Прогон {} оборван по таймауту", kind))
         hard = threading.Timer(120, lambda: (finish_progress(None), os._exit(4)))
         hard.daemon = True
         hard.start()
@@ -153,21 +154,20 @@ def guarded(kind: str, reports: Path, body) -> Path:
     timer.start()
     try:
         report = body(stamp)
-        notify("pullwarden", f"Отчёт {kind} {stamp[:10]} готов")
+        notify("pullwarden", _t("Отчёт {} {} готов", kind, stamp[:10]))
         return report
     except Failed as e:
         progress(f"✗ {e}")
-        notify("pullwarden", f"Прогон {kind} неудачен: {str(e)[:80]}")
+        notify("pullwarden", _t("Прогон {} неудачен: {}", kind, str(e)[:80]))
         return e.report
     except BaseException as e:
         # отдельный файл: отчёт прогона (что уже запушено и опубликовано) мог успеть записаться — не затираем его
         report = reports / f"{kind}-{stamp}-crash.md"
         tail = _progress.read_text(encoding="utf-8")[-4000:] if _progress and _progress.exists() else ""
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(f"# ПРОГОН УПАЛ ({kind}, {stamp})\n\n{type(e).__name__}: {e}\n\n## Ход прогона\n\n```\n{tail}```\n\n"
-                          f"## Трассировка\n\n```\n{traceback.format_exc()[-4000:]}```\n", encoding="utf-8")
-        progress(f"✗ прогон упал: {e}")
-        notify("pullwarden", f"Прогон {kind} упал: {str(e)[:80]}")
+        report.write_text(_t("# ПРОГОН УПАЛ ({}, {})\n\n{}: {}\n\n## Ход прогона\n\n```\n{}```\n\n## Трассировка\n\n```\n{}```\n", kind, stamp, type(e).__name__, e, tail, traceback.format_exc()[-4000:]), encoding="utf-8")
+        progress(_t("✗ прогон упал: {}", e))
+        notify("pullwarden", _t("Прогон {} упал: {}", kind, str(e)[:80]))
         if isinstance(e, KeyboardInterrupt):
             raise
         return report

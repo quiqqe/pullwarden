@@ -29,10 +29,6 @@
 on the exact lines, answers review threads, commits fixes, and can do it every day on a schedule. There is no server, no
 GitHub App and no account: it runs on your machine with your `gh` login.
 
-> [!IMPORTANT]
-> The menu, CLI messages, prompts and therefore the review comments are **in Russian** today. An English interface is on the
-> [roadmap](#-roadmap). You can replace the "what to check" part of the prompt with your own file right now.
-
 > [!WARNING]
 > Early software (0.1.0). `review` posts comments and can change labels; `fix` pushes commits to PR branches.
 > Start with `--dry`.
@@ -42,10 +38,10 @@ GitHub App and no account: it runs on your machine with your `gh` login.
 ```bash
 pipx install git+https://github.com/quiqqe/pullwarden   # Python 3.11+
 cd ~/code/your-repo                                     # a local clone of a GitHub repository
-pullwarden                                              # creates the config and opens the menu
+pullwarden                                              # asks for a language, creates the config, opens the menu
 ```
 
-In the menu choose **«Добавить репозиторий»** (add repository): the path, `owner/name` and rule files are detected for you.
+In the menu choose **Add a repository**: the path, `owner/name` and rule files are detected for you.
 Then check the environment and try a review without publishing anything:
 
 ```bash
@@ -53,7 +49,7 @@ pullwarden doctor
 pullwarden review --prs 42 --dry --open
 ```
 
-<p align="center"><img alt="pullwarden menu in the terminal" src="docs/assets/menu.svg" width="760"></p>
+<p align="center"><img alt="pullwarden menu in the terminal" src="docs/assets/menu-en.svg" width="760"></p>
 <p align="center"><sub>The real menu, rendered from the program's output with a made-up project.</sub></p>
 
 ## ✨ Features
@@ -68,6 +64,7 @@ pullwarden review --prs 42 --dry --open
 | 🎛️ **A real terminal menu** | Pick PRs with the space bar, change every setting, see labels and people from GitHub. Your comments in the config survive. |
 | 🧠 **Bring your own agent** | Claude Code, OpenCode or Codex, per repository, with any model they offer. |
 | 📚 **Skills and plugins** | Built-in review skills, your own `SKILL.md`, and Claude Code plugins with a subagent limit. |
+| 🌍 **English and Russian** | Asked once on the first start, changeable in the menu. The menu, messages, prompts and PR comments follow it. |
 | 🔁 **No noise** | Only new heads are reviewed. Its own open findings are not repeated; resolved but still broken ones are raised again. |
 
 ## 🧭 How it works
@@ -189,6 +186,9 @@ GitHub.
 Everything is in the menu. The file is plain TOML, and an unknown key is an error:
 
 ```toml
+[ui]
+language = "en"                   # en | ru: menu, messages, prompts and PR comments
+
 [schedule]
 time = "12:00"
 days = ["mon", "tue", "wed", "thu", "fri"]
@@ -313,6 +313,13 @@ $1.50 with Opus; a larger real PR cost $3.70 with Opus. Every report shows its c
 </details>
 
 <details>
+<summary><b>How do I change the language?</b></summary>
+
+In the menu under **Interface**, or with `language` in the `[ui]` section. A config without it uses Russian. Earlier
+comments in PRs are not translated, and replies of `fix` are recognised in both languages.
+</details>
+
+<details>
 <summary><b>Does my code leave my machine?</b></summary>
 
 Your engine sends it to its model provider, exactly as when you use that engine by hand. pullwarden itself has no server and
@@ -369,7 +376,6 @@ Set `marker` to the invisible mark that bot put at the start of its comments. pu
 
 ## 🚧 Roadmap
 
-- [ ] English interface and prompts
 - [ ] Skip a review when only the base branch was merged in
 - [ ] Report and notification when a scheduled environment check fails
 - [ ] Schedule status in the menu

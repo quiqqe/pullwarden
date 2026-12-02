@@ -96,7 +96,7 @@ class Ui:
     ждём только нужную строку в выводе (expect) и выход процесса (finish). Внешнего нет: gh и opencode — подставные,
     сеть (models.dev) — через мёртвый прокси."""
 
-    def __init__(self, rows=40, cols=110, text=CONFIG, cwd=None, home_files=None):
+    def __init__(self, rows=40, cols=110, text=CONFIG, cwd=None, home_files=None, start="pullwarden —"):
         self.d = tempfile.mkdtemp(prefix="pullwarden menu ")
         self.cfg = os.path.join(self.d, "config.toml")
         if text is not None:
@@ -126,7 +126,7 @@ class Ui:
             os.execvp(sys.executable, [sys.executable, "-m", "pullwarden", "menu"])
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.out, self.alive, self.seen = b"", True, 0
-        self.expect("pullwarden —")  # до первого кадра не пишем: curses при старте сбрасывает ввод
+        self.expect(start)  # до первого кадра не пишем: curses при старте сбрасывает ввод
 
     def _pump(self, timeout):
         r, _, _ = select.select([self.fd], [], [], timeout)
@@ -243,7 +243,10 @@ class MenuUiTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(clone)], check=True)
         subprocess.run(["git", "-C", str(clone), "remote", "add", "origin", "git@github.com:acme/shop.git"], check=True)
         (clone / "AGENTS.md").write_text("x")
-        ui = Ui(text=None, cwd=str(clone))
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"LC_ALL": "ru_RU.UTF-8"}):
+            ui = Ui(text=None, cwd=str(clone), start="Language / Язык")
+        ui.keys(ENTER)  # язык системы — первым
         ui.expect("репозиториев нет")
         pos, n = _positions(menu_config_base())
         ui.keys(*[UP] * (n - pos["Добавить репозиторий"]), ENTER, ENTER, ENTER)  # путь и имя — подсказанные
@@ -405,7 +408,7 @@ class MenuUiTest(unittest.TestCase):
 
 def menu_config_base():
     from pullwarden import config
-    return config.EXAMPLE_BASE
+    return config.example(with_repo=False)
 
 
 class PickedRunTest(unittest.TestCase):
