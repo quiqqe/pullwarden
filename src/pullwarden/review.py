@@ -1,0 +1,308 @@
+"""Прогон ревью: отбор PR, запуск движка на каждый PR (до PARALLEL одновременно), публикация, отчёт."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from importlib.resources import files
+from pathlib import Path
+
+from . import blocks, engines, github, gitws, hostenv, skills, util
+from .config import Repo
+from .engines import Mode, Policy
+from .publish import Outcome, publish
+
+PARALLEL = 3
+
+
+def state_dir(kind: str) -> Path:
+    """Отчёты и кэш: XDG на Linux/macOS, %LOCALAPPDATA% на Windows."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "pullwarden"
+        return base / kind
+    env = {"cache": "XDG_CACHE_HOME", "reports": "XDG_STATE_HOME"}[kind]
+    default = {"cache": Path.home() / ".cache", "reports": Path.home() / ".local/state"}[kind]
+    return Path(os.environ.get(env, default)) / "pullwarden" / kind
+
+
+def _reviewed_at(node: dict, me: str, marker: str = github.MARKER) -> str:
+    mine = [c["createdAt"] for c in node["comments"]["nodes"]
+            if c["author"] and c["author"]["login"] == me and c["body"].startswith(marker)]
+    return max(mine) if mine else ""
+
+
+def seen_path() -> Path:
+    return state_dir("cache") / "reviewed.json"
+
+
+def load_seen() -> dict:
+    """{"owner/name#7": SHA} — какой head PR pullwarden уже проверил."""
+    try:
+        return json.loads(seen_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def mark_seen(done: dict) -> None:
+    seen = load_seen() | done
+    path = seen_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(seen, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def candidates(repo: Repo, nodes: list[dict], me: str, seen: dict | None = None) -> tuple[list[dict], list[str]]:
+    """Кого ревьюить по расписанию: head PR ещё не проверен. Сравниваем SHA, а не даты: коммит может быть сделан раньше
+    ревью и запушен после (даты бы его потеряли), а PR без новых находок не оставляет комментария (даты брали бы его каждый
+    прогон). Даты — только для PR, проверенных до появления записи SHA (например, другим инструментом с тем же marker).
+    Сначала без ревью, старые первыми."""
+    seen = load_seen() if seen is None else seen
+    take, skip = [], []
+    for p in sorted(nodes, key=lambda p: p["createdAt"]):
+        labels = {l["name"] for l in p["labels"]["nodes"]}
+        last = p["commits"]["nodes"]
+        committed = last[0]["commit"]["committedDate"] if last else ""
+        reviewed = _reviewed_at(p, me, repo.marker)
+        if repo.skip_drafts and p["isDraft"]:
+            skip.append(f"#{p['number']} draft")
+        elif labels & set(repo.skip_labels):
+            skip.append(f"#{p['number']} лейбл {', '.join(sorted(labels & set(repo.skip_labels)))}")
+        elif seen.get(f"{repo.name}#{p['number']}") == p["headRefOid"]:
+            skip.append(f"#{p['number']} head {p['headRefOid'][:7]} уже проверен")
+        elif f"{repo.name}#{p['number']}" not in seen and reviewed and committed <= reviewed:
+            skip.append(f"#{p['number']} без новых коммитов с ревью {reviewed[:10]}")
+        else:
+            take.append(dict(p, _reviewed=reviewed))
+    take.sort(key=lambda p: (bool(p["_reviewed"]), p["createdAt"]))
+    for p in take[repo.max_prs:]:
+        skip.append(f"#{p['number']} в очереди (лимит {repo.max_prs})")
+    return take[:repo.max_prs], skip
+
+
+CHECK, OUTPUT = "## Что проверить\n", "## Что вывести\n"
+
+
+def _custom(text: str, repo: Repo) -> str:
+    """Свой раздел «что проверить» вместо стандартного и/или дополнение к нему; формат ответа остаётся нашим."""
+    head, rest = text.split(CHECK, 1)
+    check, tail = rest.split(OUTPUT, 1)
+    if repo.review_prompt:
+        check = Path(repo.review_prompt).expanduser().read_text(encoding="utf-8").strip() + "\n\n"
+    if repo.review_extra:
+        check += "### Дополнительно от команды\n\n" + Path(repo.review_extra).expanduser().read_text(encoding="utf-8").strip() + "\n\n"
+    return head + CHECK + check + OUTPUT + tail
+
+
+def subagents_note(repo: Repo, agents: list[str]) -> str:
+    if repo.subagents <= 0:
+        return ""
+    which = (f"агенты ревью из подключённых плагинов: {', '.join(f'`{a}`' for a in agents)}" if agents
+             else "субагент общего назначения с одной стороной проверки из навыков выше")
+    return (f"## Субагенты\n\nЗапусти субагентов (инструмент Agent), не больше {repo.subagents}: {which}. Каждый — независимая "
+            "проверка одной стороны PR, которая в нём есть (ошибки и их обработка, тесты, правила репозитория, типы, "
+            "комментарии — выбери самые важные для этого дифа). Каждому передай номер PR, PRSHA, что читать в "
+            "`.pullwarden-pr/` и его сторону; пусть вернёт находки с файлом и строкой в версии ветки. Находки сведи сам: "
+            "дубли и ложные убери, итог — в формате ниже. Не запускать можно, только если PR — одни тесты, документация "
+            f"или конфиги; тогда в отчёте напиши почему. {repo.subagents + 1}-й запуск субагента прерывает ревью целиком.\n")
+
+
+def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents: list[str] | None = None) -> str:
+    rules = ", ".join(f"`{r}`" for r in repo.rules) or "файлов правил не указано — опирайся на общепринятые практики"
+    labels = {"❌": repo.labels_on_blockers, "✅": repo.labels_on_merge_ok}
+    label_note = ("Лейбл-статус: " + "; ".join(f"вердикт {v} → строка `<<<LABEL {pr['number']}: {name}>>>`"
+                                               for v, name in labels.items() if name) + "; иначе строку LABEL не выводи."
+                  if any(labels.values()) else "Лейблы в этом репозитории не задаются — блоки LABEL не выводи.")
+    size = (info or {}).get("size") or (pr.get("additions") or 0) + (pr.get("deletions") or 0)
+    big = size > repo.big_pr_lines
+    big_note = (f"\nPR большой ({size} строк при пороге {repo.big_pr_lines}): не читай диф целиком сразу — иди по файлам, "
+                "начиная с миграций, контроллеров, сервисов и моделей. В отчёте и в подписи COMMENT обязательно отметь "
+                "«большой PR, прочитан частично» и что именно прочитано.\n") if big else ""
+    text = files("pullwarden").joinpath("prompts/review.md").read_text(encoding="utf-8").format(
+        pr=pr["number"], title=pr["title"], repo=repo.name, head=pr["headRefOid"], head_ref=pr["headRefName"],
+        marker=repo.marker, rules=rules, skills=skills.section(repo.skills) + subagents_note(repo, agents or []),
+        date=datetime.now().strftime("%Y-%m-%d"),
+        label_note=label_note, big_note=big_note, checked="прочитан частично (большой PR)" if big else "полностью",
+        questions=f", вопросы к {me}" if me else "")
+    return _custom(text, repo) if repo.review_prompt or repo.review_extra else text
+
+
+DATA = ".pullwarden-pr"  # данные PR в worktree: модель читает их файлами, команд у неё нет
+
+
+def _gh_json(*args) -> object:
+    try:
+        return json.loads(github.gh(*args) or "null")
+    except (github.GhError, ValueError) as e:
+        return {"pullwarden_error": str(e)}
+
+
+def _line_comments(repo: Repo, n: int) -> object:
+    try:
+        return github.line_comments(repo.name, n)
+    except (github.GhError, ValueError, KeyError, TypeError) as e:
+        return {"pullwarden_error": str(e)}
+
+
+def prepare(repo: Repo, pr: dict, wt: str, ref: str) -> dict:
+    """Worktree на версии PR и всё, что ревью раньше добывало командами, — файлами в .pullwarden-pr/.
+
+    Правила репозитория — из базы, а не из ветки: PR не должен ослаблять правила собственного ревью."""
+    n, base_ref = pr["number"], f"{ref}-base"
+    ctx = gitws.checkout(repo, n, pr["headRefName"], ref, wt,
+                         extra_fetch=(f"+refs/heads/{pr['baseRefName']}:{base_ref}",))
+    head, base = pr["headRefOid"], gitws.wgit(ctx, "rev-parse", base_ref, check=True).stdout.strip()
+    mb = gitws.wgit(ctx, "merge-base", base, head, check=True).stdout.strip()
+    data = Path(wt, DATA)
+    (data / "base").mkdir(parents=True)
+    (data / "rules").mkdir()
+    diff = gitws.wgit(ctx, "diff", *gitws.DIFF, f"{mb}..{head}").stdout
+    (data / "diff.patch").write_text(diff, encoding="utf-8")
+    for path in gitws.wgit(ctx, "diff", "--name-only", "-z", f"{mb}..{head}").stdout.split("\0"):
+        if path:
+            old = subprocess.run(["git", f"--git-dir={ctx['gitdir']}", "show", f"{mb}:{path}"], capture_output=True)
+            if old.returncode == 0:  # файла не было — значит, он новый, «было до PR» для него не бывает
+                (data / "base" / path).parent.mkdir(parents=True, exist_ok=True)
+                (data / "base" / path).write_bytes(old.stdout)
+    for rule in repo.rules:
+        body = subprocess.run(["git", f"--git-dir={ctx['gitdir']}", "show", f"{base}:{rule}"], capture_output=True)
+        if body.returncode == 0:
+            (data / "rules" / rule).parent.mkdir(parents=True, exist_ok=True)
+            (data / "rules" / rule).write_bytes(body.stdout)
+    fields = "title,body,author,labels,assignees,mergeable,mergeStateStatus,statusCheckRollup,reviews,additions,deletions,files,baseRefName,headRefName"
+    info = _gh_json("pr", "view", str(n), "--repo", repo.name, "--json", fields)
+    for _ in range(2):  # mergeable UNKNOWN — GitHub ещё не посчитал: подождать и спросить снова
+        if not isinstance(info, dict) or info.get("mergeable") != "UNKNOWN":
+            break
+        time.sleep(5)
+        info = _gh_json("pr", "view", str(n), "--repo", repo.name, "--json", fields)
+    (data / "pr.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+    comments = {"issue": _gh_json("api", f"repos/{repo.name}/issues/{n}/comments", "--paginate", "--jq",
+                                  "[.[] | {user: .user.login, created_at, body}]"),
+                "lines": _line_comments(repo, n)}
+    (data / "comments.json").write_text(json.dumps(comments, ensure_ascii=False, indent=1), encoding="utf-8")
+    logs = []
+    for chk in (info.get("statusCheckRollup") or []) if isinstance(info, dict) else []:
+        m = re.search(r"/actions/runs/(\d+)", chk.get("detailsUrl") or "")
+        if chk.get("conclusion") == "FAILURE" and m:
+            try:
+                logs.append(f"=== {chk.get('name')} ({m.group(1)}) ===\n" + github.gh("run", "view", m.group(1), "--repo", repo.name, "--log-failed")[-60000:])
+            except github.GhError as e:
+                logs.append(f"=== {chk.get('name')}: лог не получен: {e}")
+    (data / "ci-failed.log").write_text("\n\n".join(logs) or "упавших проверок с логами нет\n", encoding="utf-8")
+    merge = gitws.wgit(ctx, "merge-tree", "--write-tree", "--name-only", base, head)
+    (data / "conflicts.txt").write_text(("конфликтов нет\n" if merge.returncode == 0 else "КОНФЛИКТЫ с базой:\n" + merge.stdout),
+                                        encoding="utf-8")
+    return {"base": base, "mb": mb, "size": (pr.get("additions") or 0) + (pr.get("deletions") or 0)}
+
+
+def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
+    """Неопубликованное — файлами с готовой командой отправки."""
+    base = state_dir("reports") / f"unposted-{stamp}-{repo.name.replace('/', '_')}-{n}"
+    lines = []
+    if out.held_comment:
+        f = base.with_suffix(".md")
+        f.write_text(out.held_comment if out.held_comment.startswith(repo.marker) else f"{repo.marker}\n{out.held_comment}", encoding="utf-8")
+        lines += ["", f"Общий комментарий не опубликован, отправить: `gh pr comment {n} --repo {repo.name} --body-file {f}`"]
+    if out.held_lines:
+        f = base.with_suffix(".review.json")
+        f.write_text(json.dumps({"commit_id": out.held_sha, "event": "COMMENT", "comments": out.held_lines,
+                                 "body": f"{repo.marker}\nКомментарии к строкам: {len(out.held_lines)}."}, ensure_ascii=False, indent=1),
+                     encoding="utf-8")
+        lines += ["", f"Комментарии на строках не опубликованы ({len(out.held_lines)}), проверь PR и отправь: "
+                      f"`gh api -X POST repos/{repo.name}/pulls/{n}/reviews --input {f}`"]
+    return lines
+
+
+def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> list[str]:
+    n = pr["number"]
+    raw = state_dir("reports") / f"{stamp}-{repo.name.replace('/', '_')}-{n}.jsonl"
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    lines = [f"## {repo.name}#{n}: {pr['title']}", ""]
+    util.progress(f"▶ ревью {repo.name}#{n}")
+    wt, ref = str(gitws.wt_root(repo) / f"review-{n}"), f"refs/pullwarden/review-{n}"
+    if os.path.exists(wt):
+        gitws.remove(repo, wt, ref)  # от прогона, убитого посреди ревью: там только данные, правок в нём не бывает
+    try:
+        info = prepare(repo, pr, wt, ref)
+        dirs, mcp, agents, problems = hostenv.for_run(repo)
+        res = engines.run_retry(engines.get(repo.engine), prompt(repo, pr, info, me, agents),
+                                Policy(Mode.REVIEW, wt, host=repo.host, plugins=dirs, mcp=mcp, subagents=repo.subagents),
+                                model=repo.model, raw_path=str(raw), note=lambda m: util.progress(f"  {repo.name}#{n}: {m}"))
+    except Exception as e:  # один упавший PR не роняет остальные
+        util.progress(f"✗ {repo.name}#{n}: {e}")
+        return lines + [f"**Ревью упало:** {e}"], False, ""
+    finally:
+        gitws.remove(repo, wt, ref)
+        gitws.sh("git", "update-ref", "-d", f"{ref}-base", cwd=repo.path)
+    util.progress(f"◀ {repo.name}#{n} готово, ${res.cost:.2f}" + (f", субагентов {len(res.subagents)}" if res.subagents else ""))
+    lines += [f"_Не подключено: {'; '.join(problems)}_", ""] if problems else []
+    if res.error:
+        return lines + [f"**Движок вернул ошибку:** {res.error[:500]}", "", f"Поток: `{raw}`"], False, ""
+    parsed = blocks.parse(res.text)
+    out = Outcome()
+    publish(repo, n, parsed, out, dry)
+    lines += [parsed.text.strip(), "", "| Операция | Статус | Результат |", "|---|---|---|"]
+    lines += [f"| {w} | {s} | {r.replace('|', '/')} |" for w, s, r in out.ops] or ["| — | — | записей не было |"]
+    if res.subagents:
+        lines += ["", f"Субагенты ({len(res.subagents)} из {repo.subagents}): " + ", ".join(f"`{x}`" for x in res.subagents)]
+    if res.errors:
+        lines += ["", "Ошибки инструментов (ревью могло опираться на неполные данные):"] + [f"- `{e}`" for e in res.errors[:15]]
+    if res.denied:
+        lines += ["", "Отказы в правах (если ревью чего-то не хватило — смотри здесь):"] + [f"- `{d[:160]}`" for d in res.denied[:10]]
+    lines += held_files(repo, n, out, stamp)
+    for what, text in out.unposted:
+        lines += ["", f"<details><summary>Не опубликовано: {what}</summary>", "", text.strip(), "", "</details>"]
+    lines.append(f"\nСтоимость: ${res.cost:.2f}. Поток: `{raw}`")
+    m = re.search(r"Вердикт:?\**\s*(❌|⏳|✅)", parsed.text)
+    return lines, bool(parsed.text.strip()), m.group(1) if m else ""
+
+
+def summary(jobs: list, results: list) -> list[str]:
+    """Итог сверху отчёта: счётчик и кого слить, кто ждёт, кому доработки."""
+    by = {"✅": [], "⏳": [], "❌": [], "": []}
+    for (repo, pr), r in zip(jobs, results):
+        who = ((pr.get("author") or {}).get("login") or "")
+        by[r[2]].append(f"{repo.name}#{pr['number']}" + (f" ({who})" if r[2] == "❌" and who else ""))
+    if not jobs:
+        return []
+    out = [f"**Проверено {len(jobs)} PR: ✅ готово {len(by['✅'])}, ⏳ ждут {len(by['⏳'])}, ❌ с доработками {len(by['❌'])}"
+           + (f", без вердикта {len(by[''])}" if by[""] else "") + ".**",
+           f"**Слей:** {', '.join(by['✅']) or 'нечего'}"]
+    out += [f"**Ждут:** {', '.join(by['⏳'])}"] if by["⏳"] else []
+    out += [f"**Доработки:** {', '.join(by['❌'])}"] if by["❌"] else []
+    out += [f"**Без вердикта (упало или модель не вывела):** {', '.join(by[''])}"] if by[""] else []
+    return out + [""]
+
+
+def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: str = "") -> Path:
+    """prs: {репо: [номера]} — ревьюить ровно эти, без правила «новые коммиты»; None — отбор по расписанию."""
+    stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    me = github.me()
+    jobs, header = [], []
+    for repo in repos:
+        if prs is not None and repo.name not in prs:
+            continue
+        if prs is not None:
+            nodes = github.prs_by_number(repo.name, prs[repo.name])
+            take, skip = nodes, []
+        else:
+            take, skip = candidates(repo, github.open_prs(repo.name, repo.label, state_dir("cache")), me)
+        util.progress(f"{repo.name}: в ревью {len(take)}, пропущено {len(skip)}")
+        header.append(f"- {repo.name}: в ревью {', '.join('#' + str(p['number']) for p in take) or 'нет'}"
+                      + (f"; пропущены: {'; '.join(skip)}" if skip else ""))
+        jobs += [(repo, p) for p in take]
+    with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
+        results = list(ex.map(lambda j: review_one(j[0], j[1], dry, stamp, me), jobs))
+    sections = [r[0] for r in results]
+    if not dry:  # сухой прогон ничего не опубликовал — head не считается проверенным
+        mark_seen({f"{repo.name}#{pr['number']}": pr["headRefOid"] for (repo, pr), r in zip(jobs, results) if r[1]})
+    header = summary(jobs, results) + header
+    report = state_dir("reports") / f"review-{stamp}.md"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(f"# Ревью {stamp}{' (сухой режим)' if dry else ''}\n\n" + "\n".join(header) + "\n\n"
+                      + "\n\n".join("\n".join(s) for s in sections) + "\n", encoding="utf-8")
+    return report

@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+/config.toml
+*.local.toml
+.mcp.json
+.claude/
+.codex/
+.opencode/
+opencode.json
+opencode.jsonc
+
+# pullwarden output: raw agent streams and reports contain private code
+.pullwarden-pr/
+*-pullwarden/
+/reports/
+*.jsonl
+*.progress.log
+unposted-*
+*-crash.md
+reviewed.json
+run.lock
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

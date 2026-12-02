@@ -1,0 +1,166 @@
+"""Расписание через планировщик самой ОС, без своего демона: launchd (macOS), systemd user timer или cron (Linux),
+Task Scheduler (Windows). Каждый генератор отдаёт файлы и команды; install() применяет их."""
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+LABEL = "dev.pullwarden.review"
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+
+@dataclass
+class Plan:
+    kind: str
+    files: dict[Path, str]
+    commands: list[list[str]]      # выполнить после записи файлов
+    remove: list[list[str]]        # снять расписание
+    remove_files: list[Path]
+
+
+def _hm(time: str) -> tuple[int, int]:
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", time or "")
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise ValueError(f"время расписания «{time}» — нужно ЧЧ:ММ")
+    return int(m.group(1)), int(m.group(2))
+
+
+def _days(days: list[str]) -> list[str]:
+    bad = [d for d in days if d not in DAYS]
+    if bad or not days:
+        raise ValueError(f"дни расписания: {days}; можно {DAYS}")
+    return [d for d in DAYS if d in days]
+
+
+def launchd(cmd: list[str], time: str, days: list[str], home: Path) -> Plan:
+    h, m = _hm(time)
+    weekday = {d: (i + 1) % 7 for i, d in enumerate(DAYS)}  # launchd: 0 — воскресенье
+    cal = "".join(f"<dict><key>Weekday</key><integer>{weekday[d]}</integer><key>Hour</key><integer>{h}</integer>"
+                  f"<key>Minute</key><integer>{m}</integer></dict>" for d in _days(days))
+    args = "".join(f"<string>{escape(a)}</string>" for a in cmd)
+    logs = home / "Library/Logs/pullwarden"
+    plist = home / f"Library/LaunchAgents/{LABEL}.plist"
+    body = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>{LABEL}</string>
+  <key>ProgramArguments</key><array>{args}</array>
+  <key>StartCalendarInterval</key><array>{cal}</array>
+  <key>StandardOutPath</key><string>{logs}/review.out</string>
+  <key>StandardErrorPath</key><string>{logs}/review.err</string>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>{escape(os.environ.get('PATH', ''))}</string></dict>
+</dict></plist>
+"""
+    uid = str(os.getuid()) if hasattr(os, "getuid") else "0"
+    return Plan("launchd", {plist: body},
+                [["mkdir", "-p", str(logs)], ["launchctl", "bootout", f"gui/{uid}/{LABEL}"], ["launchctl", "bootstrap", f"gui/{uid}", str(plist)]],
+                [["launchctl", "bootout", f"gui/{uid}/{LABEL}"]], [plist])
+
+
+def systemd(cmd: list[str], time: str, days: list[str], home: Path) -> Plan:
+    h, m = _hm(time)
+    unit = home / ".config/systemd/user"
+    on = ",".join(d.capitalize() for d in _days(days))
+    service = f"""[Unit]
+Description=pullwarden: ревью PR
+
+[Service]
+Type=oneshot
+ExecStart={shlex.join(cmd)}
+Environment=PATH={os.environ.get('PATH', '')}
+"""
+    timer = f"""[Unit]
+Description=pullwarden: ревью PR по расписанию
+
+[Timer]
+OnCalendar={on} *-*-* {h:02d}:{m:02d}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+"""
+    return Plan("systemd", {unit / "pullwarden.service": service, unit / "pullwarden.timer": timer},
+                [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", "pullwarden.timer"]],
+                [["systemctl", "--user", "disable", "--now", "pullwarden.timer"]],
+                [unit / "pullwarden.service", unit / "pullwarden.timer"])
+
+
+CRON_MARK = "# pullwarden"
+
+
+def cron_line(cmd: list[str], time: str, days: list[str]) -> str:
+    h, m = _hm(time)
+    dow = ",".join(str((DAYS.index(d) + 1) % 7) for d in _days(days))  # cron: 0 — воскресенье
+    # PATH явно: у cron он урезанный, gh/claude/npx из ~/.local/bin или npm без него не найдутся
+    return f"{m} {h} * * {dow} PATH={shlex.quote(os.environ.get('PATH', '/usr/bin:/bin'))} {shlex.join(cmd)} {CRON_MARK}"
+
+
+def schtasks(cmd: list[str], time: str, days: list[str]) -> Plan:
+    h, m = _hm(time)
+    d = ",".join(x.upper() for x in _days(days))
+    tr = subprocess.list2cmdline(cmd)
+    return Plan("schtasks", {}, [["schtasks", "/Create", "/F", "/TN", "pullwarden-review", "/SC", "WEEKLY", "/D", d,
+                                  "/ST", f"{h:02d}:{m:02d}", "/TR", tr]],
+                [["schtasks", "/Delete", "/F", "/TN", "pullwarden-review"]], [])
+
+
+def plan(cmd: list[str], time: str, days: list[str], platform: str = sys.platform, home: Path | None = None) -> Plan:
+    home = home or Path.home()
+    if platform == "darwin":
+        return launchd(cmd, time, days, home)
+    if platform == "win32":
+        return schtasks(cmd, time, days)
+    if shutil.which("systemctl") and (home / ".config").exists():
+        return systemd(cmd, time, days, home)
+    return Plan("cron", {}, [], [], [])
+
+
+def _crontab(edit) -> None:
+    cur = subprocess.run(["crontab", "-l"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    lines = [l for l in cur.splitlines() if not l.endswith(CRON_MARK)]
+    new = "\n".join(edit(lines)) + "\n"
+    subprocess.run(["crontab", "-"], input=new, text=True, encoding="utf-8", errors="replace", check=True)
+
+
+def installed() -> bool:
+    """Стоит ли уже задача pullwarden в планировщике ОС."""
+    p = plan(["true"], "00:00", ["mon"])
+    if p.kind == "cron":
+        return CRON_MARK in subprocess.run(["crontab", "-l"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    if p.kind == "schtasks":
+        return subprocess.run(["schtasks", "/Query", "/TN", "pullwarden-review"], capture_output=True).returncode == 0
+    return any(f.exists() for f in p.remove_files)
+
+
+def install(cmd: list[str], time: str, days: list[str]) -> str:
+    p = plan(cmd, time, days)
+    if p.kind == "cron":
+        _crontab(lambda lines: lines + [cron_line(cmd, time, days)])
+        return "cron: строка добавлена в crontab"
+    for path, body in p.files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+    for c in p.commands:
+        r = subprocess.run(c, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode != 0 and "bootout" not in c and c[0] != "mkdir":  # снять несуществующую задачу — норма
+            raise RuntimeError(f"{p.kind}: `{' '.join(c)}` не прошла: {(r.stderr or r.stdout).strip()[:300]}"
+                               + ("\nвозможно, нет пользовательской шины systemd (ssh/WSL): `loginctl enable-linger`"
+                                  if p.kind == "systemd" else ""))
+    return f"{p.kind}: установлено " + ", ".join(str(x) for x in p.files) if p.files else f"{p.kind}: установлено"
+
+
+def remove() -> str:
+    p = plan(["true"], "00:00", ["mon"])
+    if p.kind == "cron":
+        _crontab(lambda lines: lines)
+        return "cron: строка удалена"
+    for c in p.remove:
+        subprocess.run(c, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    for f in p.remove_files:
+        f.unlink(missing_ok=True)
+    return f"{p.kind}: снято"
