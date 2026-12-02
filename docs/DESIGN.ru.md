@@ -1,6 +1,6 @@
 # pullwarden: устройство (RU)
 
-[← README](../README.md)
+[← README](../README.ru.md)
 
 Ревью PR и решение комментариев ревью силами AI-агентов — из консоли (меню со стрелками) и по расписанию, для одного
 или нескольких репозиториев GitHub, на macOS, Linux и Windows. Движки: Claude Code, OpenCode, Codex.

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 966" role="img" aria-label="pullwarden terminal menu"><rect width="900" height="966" rx="14" fill="#141a2e"/><rect width="900" height="40" rx="14" fill="#1d2542"/><rect y="26" width="900" height="14" fill="#1d2542"/>
+<circle cx="24" cy="20" r="6.5" fill="#ff5f57"/><circle cx="46" cy="20" r="6.5" fill="#febc2e"/><circle cx="68" cy="20" r="6.5" fill="#28c840"/>
+<text x="450.0" y="25" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" fill="#8c97c4">pullwarden</text><g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14.5">
+<text x="22" y="66" font-weight="700" fill="#f2f4ff">pullwarden — ↑↓ выбор, Enter/пробел изменить или запустить, q выход</text>
+<text x="22" y="90" fill="#5fd7e6">── Запуск ──────────────────────────────────</text>
+<text x="40" y="114" fill="#d8def8">Полный прогон сейчас (ревью, трекер, сводка)</text>
+<rect x="14" y="121" width="872" height="24" rx="4" fill="#dfe4ff"/>
+<text x="40" y="138" fill="#141a2e">Выбрать PR и проверить</text>
+<text x="40" y="162" fill="#d8def8">Выбрать PR и решить комментарии</text>
+<text x="40" y="186" fill="#d8def8">Выбрать PR и решить комментарии (сухой режим)</text>
+<text x="40" y="210" fill="#d8def8">Смотреть ход прогона</text>
+<text x="40" y="234" fill="#d8def8">Открыть последний отчёт</text>
+<text x="40" y="258" fill="#d8def8">Показать промпт сводки</text>
+<text x="40" y="282" fill="#d8def8">Проверить окружение</text>
+<text x="40" y="306" fill="#d8def8">Поставить расписание</text>
+<text x="40" y="330" fill="#d8def8">Снять расписание</text>
+<text x="22" y="354" fill="#5fd7e6">── Интерфейс ───────────────────────────────</text>
+<text x="40" y="378" fill="#d8def8">Язык / Language</text>
+<text x="470" y="378" fill="#a9e3a1">ru</text>
+<text x="22" y="402" fill="#5fd7e6">── Расписание ──────────────────────────────</text>
+<text x="40" y="426" fill="#d8def8">Время запуска по расписанию</text>
+<text x="470" y="426" fill="#a9e3a1">12:00</text>
+<text x="40" y="450" fill="#d8def8">Дни запуска</text>
+<text x="470" y="450" fill="#a9e3a1">mon, tue, wed, thu, fri, sat</text>
+<text x="40" y="474" fill="#d8def8">День недельных метрик</text>
+<text x="470" y="474" fill="#a9e3a1">mon</text>
+<text x="22" y="498" fill="#5fd7e6">── Команда (для сводки и метрик) ───────────</text>
+<text x="40" y="522" fill="#d8def8">я (логин GitHub)</text>
+<text x="470" y="522" fill="#a9e3a1">octocat</text>
+<text x="40" y="546" fill="#d8def8">старший</text>
+<text x="470" y="546" fill="#7e89b5">— не задано</text>
+<text x="40" y="570" fill="#d8def8">разработчики</text>
+<text x="470" y="570" fill="#a9e3a1">alice, bob</text>
+<text x="40" y="594" fill="#d8def8">боты (не считаются в метриках)</text>
+<text x="470" y="594" fill="#7e89b5">— никаких</text>
+<text x="40" y="618" fill="#d8def8">логины в трекере и имена</text>
+<text x="470" y="618" fill="#7e89b5">— не задано</text>
+<text x="22" y="642" fill="#5fd7e6">── Трекер задач ────────────────────────────</text>
+<text x="40" y="666" fill="#d8def8">трекер задач</text>
+<text x="470" y="666" fill="#a9e3a1">youtrack</text>
+<text x="40" y="690" fill="#d8def8">сервер трекера (MCP из настроек движка)</text>
+<text x="470" y="690" fill="#a9e3a1">youtrack</text>
+<text x="40" y="714" fill="#d8def8">проект</text>
+<text x="470" y="714" fill="#a9e3a1">PROJ</text>
+<text x="40" y="738" fill="#d8def8">задача «застряла» через, дней</text>
+<text x="470" y="738" fill="#a9e3a1">3</text>
+<text x="40" y="762" fill="#d8def8">статусы и поля задач (необязательно)</text>
+<text x="470" y="762" fill="#7e89b5">— не задано</text>
+<text x="22" y="786" fill="#5fd7e6">── Репозиторий acme/shop ───────────────────</text>
+<text x="40" y="810" fill="#d8def8">репозиторий на GitHub (owner/name)</text>
+<text x="470" y="810" fill="#a9e3a1">acme/shop</text>
+<text x="40" y="834" fill="#d8def8">локальный клон</text>
+<text x="470" y="834" fill="#a9e3a1">/code/shop</text>
+<text x="40" y="858" fill="#d8def8">движок</text>
+<text x="470" y="858" fill="#a9e3a1">claude</text>
+<text x="40" y="882" fill="#d8def8">модель</text>
+<text x="470" y="882" fill="#a9e3a1">opus</text>
+<text x="40" y="906" fill="#d8def8">брать PR только с лейблом</text>
+<text x="470" y="906" fill="#7e89b5">— не задано</text>
+<text x="40" y="930" fill="#d8def8">лейблы-статусы PR</text>
+<text x="470" y="930" fill="#a9e3a1">На ревью, Есть доработки, Готово</text>
+</g></svg>

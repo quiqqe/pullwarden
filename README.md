@@ -5,6 +5,11 @@
   </picture>
 </h1>
 
+<p align="center">
+  <img alt="English" src="https://img.shields.io/badge/English-1a7f37?style=for-the-badge">
+  <a href="README.ru.md"><img alt="Русский" src="https://img.shields.io/badge/%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-6e7781?style=for-the-badge"></a>
+</p>
+
 <p align="center">Reviews your pull requests, then fixes what it found. From your terminal.</p>
 
 <p align="center">
