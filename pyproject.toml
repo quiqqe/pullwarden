@@ -3,6 +3,7 @@ name = "pullwarden"
 version = "0.1.0"
 description = "AI pull request review and fixes from your terminal, powered by the coding agent you already use"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
 dependencies = ["windows-curses>=2.3; sys_platform == 'win32'"]  # curses для меню; на macOS и Linux он в stdlib
 

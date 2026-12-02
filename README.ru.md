@@ -16,6 +16,7 @@
   <a href="#-установка"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white"></a>
   <a href="#-движки"><img alt="Движки: Claude Code, OpenCode, Codex" src="https://img.shields.io/badge/%D0%B4%D0%B2%D0%B8%D0%B6%D0%BA%D0%B8-Claude%20Code%20%C2%B7%20OpenCode%20%C2%B7%20Codex-5563F0?style=for-the-badge"></a>
   <a href="#-платформы"><img alt="Платформы" src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-24292f?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="Лицензия: MIT с Commons Clause" src="https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT%20%2B%20Commons%20Clause-8250df?style=for-the-badge"></a>
   <a href="pyproject.toml"><img alt="Зависимостей на macOS и Linux нет" src="https://img.shields.io/badge/%D0%B7%D0%B0%D0%B2%D0%B8%D1%81%D0%B8%D0%BC%D0%BE%D1%81%D1%82%D0%B8-stdlib%2A-2FBF71?style=for-the-badge"></a>
 </p>
 
@@ -398,6 +399,12 @@ python3 -m unittest discover -s tests      # бесплатно: подстав�
 ```
 
 Устройство и причины каждой защиты описаны в [docs/DESIGN.ru.md](docs/DESIGN.ru.md).
+
+## 📄 Лицензия
+
+[MIT с Commons Clause](LICENSE): пользоваться, в том числе на работе, менять и раздавать можно, продавать pullwarden или
+платный сервис, ценность которого по сути и есть pullwarden, нельзя. Поэтому это не open source, а source-available: код
+доступен. Вклад принимается на тех же условиях.
 
 ---
 

@@ -16,6 +16,7 @@
   <a href="#-installation"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white"></a>
   <a href="#-engines"><img alt="Engines: Claude Code, OpenCode, Codex" src="https://img.shields.io/badge/engines-Claude%20Code%20%C2%B7%20OpenCode%20%C2%B7%20Codex-5563F0?style=for-the-badge"></a>
   <a href="#-platforms"><img alt="Platforms" src="https://img.shields.io/badge/macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-24292f?style=for-the-badge"></a>
+  <a href="LICENSE"><img alt="License: MIT with Commons Clause" src="https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-8250df?style=for-the-badge"></a>
   <a href="pyproject.toml"><img alt="Runtime dependencies: none on macOS and Linux" src="https://img.shields.io/badge/dependencies-stdlib%20only%2A-2FBF71?style=for-the-badge"></a>
 </p>
 
@@ -398,6 +399,12 @@ python3 -m unittest discover -s tests      # free: fake gh and engines, a local 
 ```
 
 The design notes, with the reason behind each safeguard, are in [docs/DESIGN.ru.md](docs/DESIGN.ru.md) (Russian).
+
+## 📄 License
+
+[MIT with the Commons Clause](LICENSE): use it, also at work, change it and share it, but do not sell pullwarden or a paid
+service whose value is substantially pullwarden. This makes it source-available rather than open source.
+Contributions are accepted under the same terms.
 
 ---
 
