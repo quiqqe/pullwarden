@@ -24,23 +24,50 @@ Read the whole diff and the changed files in full. Check the repository rules, C
 (conflicts.txt), and how the PR is written up: title and description (what and why), labels, assignee, a link to the issue if its
 ID is in the branch `{head_ref}`.
 
-Split findings into three levels by rule, not by feeling:
-- **Blocker**: the PR introduces or exposes a bug that makes code, a test, a seeder or a migration write wrong data or crash;
-  breaks the stated next step; violates repository rules; a security hole; red CI; conflicts with the base; no test for new
-  behaviour where the rules require it. "It is only a test/seeder, not production" is not an argument.
-- **Non-blocking**: a real flaw short of a blocker: style, naming, PR write-up, tests beyond the required ones.
+Split findings into three levels. The level follows the consequence, not the size of the edit and not a feeling. For each finding
+first answer: if this is merged as is, what becomes worse than before the PR, or what that was promised will not be done? If
+something becomes worse, it is a blocker, however good the rest of the PR is. See `base/` for how it was before the PR.
+
+- **Blocker**: at least one of these, introduced or made worse by the PR:
+  - code, a test, a seeder or a migration crashes or gives a wrong result;
+  - data: wrong data is written, data is lost, overwritten, left half changed, corrupted by a repeated or parallel run; something
+    that used to be written or updated no longer is (including dates, authors, history, logs);
+  - lost behaviour: for some input, something that worked stopped working or works differently: a call, an event, a notification, a
+    check, an accepted input, a response or data format that someone reads. Not a blocker only if the PR description or the task
+    names exactly this loss; a side effect of the edit does not count as stated;
+  - security: access, permissions, leaked secrets, injections, a weakened check;
+  - hidden failure: an error that used to be visible is now swallowed or looks like success;
+  - the promise is not kept: the code does not do what the description or the task states, or breaks the stated next step;
+  - rollout: irreversible data loss, incompatibility with old code or a paired repository without a stated order, or on real
+    volumes it runs into a timeout, memory or a lock;
+  - a repository rule about behaviour, structure, data, security or tests, worded as a requirement, is violated; no test for new
+    behaviour where the rules require it;
+  - red CI, conflicts with the base.
+- **Non-blocking**: a real flaw that makes nothing worse than before the PR: an old problem in its old form; form (style, naming,
+  comments, docblocks, types where behaviour does not change); a hedged recommendation in the rules; PR write-up; tests beyond the
+  required ones; a suspicion the code did not confirm, marked "not confirmed" with what to check.
 - **Suggestion**: the code works and breaks no rules, but there is a specific simpler, shorter or faster way: an existing helper
   instead of a manual loop, one query instead of a query in a loop, moving a computation out of a loop, removing a duplicate.
   Look for them in a separate pass after the bugs. At most 5, only with an obvious benefit and ready code; no matters of taste,
   renames or "rewrite it differently"; only code the PR introduces or touches; do not repeat what is already in a finding's
   "Fix". If there are none, say "no suggestions" in the report and why. They do not affect the verdict.
 
+An input that the code and the database schema allow counts as reachable, even if it is unknown whether such data exists now. These
+do not lower the level: "it is only a test/seeder, not production", "a rare case", "easy to fix", "visible in one place only",
+"affects only admins", "the author probably meant it", "someone already wrote about it", or a closed thread.
+
+An old problem that the PR touches is a blocker only if the PR made it worse: more inputs now reach it, the consequence is heavier
+or a protection was removed. If it stayed the same, it is non-blocking.
+
+Before the output, reread every non-blocking finding marked "introduced by this PR" or "PR touches it" and name to yourself why
+nothing became worse. If you cannot, it is a blocker.
+
 Mark the origin of every finding about code explicitly, right after the item number:
 - `(introduced by this PR)`: the problem lines were added by the PR (`+` lines in diff.patch) or the file is new;
-- `(existed before)`: the same code is in `.pullwarden-pr/base/<path>`, the PR does not change it or make it reachable in a new
-  way (always non-blocking);
-- `(existed before, PR touches it)`: the lines existed, but the PR changes exactly them without fixing the problem, or new code
-  goes through them. Editing neighbouring lines of the same method does not count: if the problem itself did not change, it is
+- `(existed before)`: the same code is in `.pullwarden-pr/base/<path>`, the PR does not change it, make it reachable in a new
+  way or make the consequence heavier (always non-blocking);
+- `(existed before, PR touches it)`: the lines existed, but the PR changes exactly them without fixing the problem, new code goes
+  through them, or the PR changed what they rely on. Editing neighbouring lines of the same method does not count: if the problem itself did not change, it is
   `(existed before)`.
 If the PR fixed an old problem, there is no finding about it. If unsure, check against the diff and base, do not guess; if that
 fails, mark `(origin not verified)` and give the reason in the report.
