@@ -90,6 +90,20 @@ class ExitCodeTest(Env):
         self.assertEqual(cli.main(["review", "--prs", "1"]), 1)
 
 
+class ResultsTest(unittest.TestCase):
+    def test_verdict(self):
+        self.assertEqual(results.verdict("## Итог\n**Вердикт:** ❌ не мержить"), "block")
+        self.assertEqual(results.verdict("Verdict: ✅"), "merge")
+        self.assertEqual(results.verdict("вердикта нет"), "none")
+
+    def test_findings_levels_and_origin(self):
+        from pullwarden.blocks import Inline
+        found = results.findings([Inline(7, "abc", "a.php", 2, 3, "### 🔴 SQL-инъекция\n**Блокер** · в этом PR · a.php")],
+                                 [(7, "### странное без уровня")])
+        self.assertEqual([(f.level, f.title, f.origin, f.path, f.start) for f in found],
+                         [("blocker", "SQL-инъекция", "в этом PR", "a.php", 2), ("unknown", "странное без уровня", "", "", 0)])
+
+
 class AddressTest(unittest.TestCase):
     def cfg(self, *names):
         d = tempfile.mkdtemp()
@@ -107,7 +121,8 @@ class AddressTest(unittest.TestCase):
 
     def test_rejects(self):
         two = self.cfg("o/r", "o/s")
-        for bad, repo in ((["5"], ""), (["x/y#5"], ""), (["abc"], ""), (["https://gitlab.com/o/r/pull/1"], ""), (["1"], "x/y")):
+        for bad, repo in ((["5"], ""), (["x/y#5"], ""), (["abc"], ""), (["https://gitlab.com/o/r/pull/1"], ""), (["1"], "x/y"),
+                          (["12/34"], "o/r"), (["o/r#5#9"], ""), (["o/r#5x"], ""), (["#0"], "o/r"), (["o/r#0"], "")):
             with self.assertRaises(ValueError, msg=bad):
                 prs.parse(two, bad, repo)
 
@@ -147,6 +162,60 @@ class JsonTest(Env):
         self.assertEqual(code, 0)
         self.assertNotIn("secret-id", out)
         self.assertEqual(json.loads(out)["result"]["tracker"]["token_cmd"], ["pass"])
+
+
+class CallTest(JsonTest):
+    """Неверный вызов — код 2 до всякого прогона; с --json в stdout всегда ровно один JSON."""
+
+    def test_wait_needs_unit(self):  # иначе `review --wait 123` принял бы номер PR за время ожидания
+        review.run = lambda *a, **k: self.fail("прогон не должен стартовать")
+        for argv in (["review", "--wait", "123"], ["review", "1", "--wait", "0x"]):
+            with self.assertRaises(SystemExit) as e, contextlib.redirect_stderr(io.StringIO()):
+                cli.main(argv)
+            self.assertEqual(e.exception.code, 2, argv)
+        self.assertEqual(cli._duration("30m"), 1800)
+
+    def test_bad_values_are_2(self):
+        self.assertEqual(self.call("report", "20200101-000000")[0], 2)  # такого прогона нет — ошибка вызова, а не «частично»
+        with self.assertRaises(SystemExit) as e, contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["runs", "--limit", "0"])
+        self.assertEqual(e.exception.code, 2)
+
+    def test_prompt_json(self):
+        code, out = self.call("prompt", "summary", "--json")
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["result"]["text"].strip())  # stdout — JSON, а не голый текст промпта
+
+    def test_interrupt_outside_run_is_json(self):
+        def stop(*a, **k):
+            raise KeyboardInterrupt
+        orig = util.acquire
+        util.acquire = stop  # Ctrl+C, пока --wait ждёт чужой прогон
+        try:
+            code, out = self.call("review", "1", "--wait", "1m", "--json")
+        finally:
+            util.acquire = orig
+        d = json.loads(out)
+        self.assertEqual((code, d["exit_code"], d["error"]["code"]), (130, 130, "interrupted"))
+
+    def test_token_cmd_hidden_in_get_and_options(self):
+        p = Path(os.environ["PULLWARDEN_CONFIG"])
+        p.write_text(p.read_text() + '\n[tracker]\nkind = "youtrack"\nurl = "https://x/mcp"\ntoken_cmd = ["pass", "show", "secret-id"]\n')
+        for argv in (("config", "get", "tracker.token_cmd", "--json"), ("config", "options", "tracker.token_cmd", "--json")):
+            code, out = self.call(*argv)
+            self.assertEqual(code, 0, argv)
+            self.assertNotIn("secret-id", out, argv)
+
+    def test_morning_busy_leaves_day_unmarked(self):
+        from datetime import datetime
+        from pullwarden import missed
+        lock = util.RunLock(self.reports.parent / "run.lock")
+        self.assertTrue(lock.acquire())
+        try:
+            self.assertEqual(self.call("morning")[0], 5)
+        finally:
+            lock.release()
+        self.assertEqual(missed.state(datetime.now()), "")  # при входе в систему о прогоне ещё спросят
 
 
 class WaitTest(Env):

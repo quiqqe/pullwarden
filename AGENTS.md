@@ -14,7 +14,8 @@ pullwarden must work the same without the menu. Every change keeps that true:
   to the file.
 - **Every command is documented in three places:** its argparse `help`, a group in `cli.HELP_GROUPS` (`pullwarden help`),
   and [docs/cli.md](docs/cli.md) with [docs/cli.ru.md](docs/cli.ru.md).
-- **Every command takes `--json`** and then prints exactly one JSON document on stdout. Progress goes to stderr.
+- **Every command takes `--json`** (except `menu`, `help` and `watch`, which are for people) and then prints exactly one
+  JSON document on stdout, Ctrl+C and errors included. Progress goes to stderr.
 - **Exit codes are a contract:** 0 done, 1 partial, 2 bad call or environment, 3 failed, 4 timeout, 5 busy,
   130 interrupted. A new failure maps to one of them.
 - **JSON is a contract.** Keys and enumerations are English and never translated. Adding a field is fine; renaming or

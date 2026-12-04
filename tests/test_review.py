@@ -212,9 +212,10 @@ class PublishTest(FakeGh):
 
     def test_422_falls_back_one_by_one_502_does_not(self):
         os.environ["GH_FAIL"] = json.dumps({"pulls/7/reviews": "HTTP 422: Line could not be resolved"})
-        self.run_publish(text(COMMENT, IN_DIFF))
+        out = self.run_publish(text(COMMENT, IN_DIFF))
         single = [p for path, p in self.posts() if path == "repos/o/r/pulls/7/comments"]
         self.assertEqual([(p["line"], p["commit_id"]) for p in single], [(2, HEAD)])
+        self.assertNotIn("error", [s for _, s, _ in out.ops])  # всё дошло по одному — ревью не провалено
         open(self.log, "w").close()
         os.environ["GH_FAIL"] = json.dumps({"pulls/7/reviews": "HTTP 502: Bad Gateway"})
         out = self.run_publish(text(COMMENT, IN_DIFF))
@@ -380,6 +381,19 @@ class RunTest(FakeGh):
         self.assertEqual(review.load_seen(), {})  # сухой прогон ничего не опубликовал
         review.run([REPO], {"o/r": [7]}, dry=False)
         self.assertEqual(review.load_seen(), {"o/r#7": HEAD})
+
+    def test_partial_result_survives_crash(self):
+        from pullwarden import util
+        engines.get = lambda name: FakeEngine(text(COMMENT))
+        orig = review.mark_seen
+        review.mark_seen = lambda *a: (_ for _ in ()).throw(OSError("диск полон"))
+        try:
+            o = util.guarded("review", review.state_dir("reports"), lambda s: review.run([REPO], {"o/r": [7]}, dry=False, stamp=s))
+        finally:
+            review.mark_seen = orig
+        self.assertEqual(o.status, "failed")
+        saved = json.loads((review.state_dir("reports") / f"{o.id}.json").read_text(encoding="utf-8"))
+        self.assertEqual([r["number"] for r in saved["result"]["reviews"]], [7])  # комментарий уже ушёл — итог это знает
 
     def test_engine_failure_is_reported_not_raised(self):
         engines.get = lambda name: FakeEngine(RuntimeError("модель недоступна"))

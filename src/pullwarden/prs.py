@@ -4,7 +4,7 @@ import re
 from .config import Config, Repo
 from .i18n import _t
 
-ADDRESS = re.compile(r"^(?:https?://github\.com/([\w.-]+/[\w.-]+)/pull/|([\w.-]+/[\w.-]+)#|#?)(\d+)(?:[/?#].*)?$")
+ADDRESS = re.compile(r"^(?:https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[/?#].*)?|([\w.-]+/[\w.-]+)#(\d+)|#?(\d+))$")
 
 
 def parse(cfg: Config, targets: list[str], repo: str = "") -> dict[str, list[int]]:
@@ -20,7 +20,10 @@ def parse(cfg: Config, targets: list[str], repo: str = "") -> dict[str, list[int
         m = ADDRESS.match(text)
         if not m:
             raise ValueError(_t("не адрес PR: «{}» (нужно N, owner/name#N или ссылка на PR)", text))
-        name = m.group(1) or m.group(2)
+        name = m.group(1) or m.group(3)
+        number = int(m.group(2) or m.group(4) or m.group(5))
+        if number < 1:
+            raise ValueError(_t("не адрес PR: «{}» (нужно N, owner/name#N или ссылка на PR)", text))
         if name:
             if name.lower() not in known:
                 raise ValueError(_t("репозитория {} нет в конфиге", name))
@@ -32,8 +35,8 @@ def parse(cfg: Config, targets: list[str], repo: str = "") -> dict[str, list[int
         else:
             raise ValueError(_t("номер {} без репозитория: в конфиге несколько — укажи owner/name#N или --repo", text))
         nums = out.setdefault(name, [])
-        if int(m.group(3)) not in nums:
-            nums.append(int(m.group(3)))
+        if number not in nums:
+            nums.append(number)
     return out
 
 

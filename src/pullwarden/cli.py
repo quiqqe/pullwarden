@@ -65,15 +65,17 @@ def _config_key(args) -> int:
     cfg = _load(need_repos=False)
     st = settings.lookup(cfg, args.key, args.repo or "")
     shown = f"{st.repo.name} {st.key}" if st.repo else args.key
+    secret = (st.section, st.key) == ("tracker", "token_cmd")  # аргументы бывают секретом — как в config show --json
     if args.action == "get":
-        value = settings.value_of(cfg, st)
+        value = settings.value_of(cfg, st)[:1] if secret else settings.value_of(cfg, st)
         if args.json:
             return _answer(args, {"key": args.key, "repo": st.repo.name if st.repo else None, "value": value})
         print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
         return 0
     if args.action == "options":
         kind = st.kind[0] if isinstance(st.kind, tuple) else st.kind
-        result = {"key": args.key, "repo": st.repo.name if st.repo else None, "kind": kind, "value": settings.value_of(cfg, st),
+        result = {"key": args.key, "repo": st.repo.name if st.repo else None, "kind": kind,
+                  "value": settings.value_of(cfg, st)[:1] if secret else settings.value_of(cfg, st),
                   "options": settings.options(cfg, st), "free": kind not in ("choice", "bool")}
         if args.json:
             return _answer(args, result)
@@ -278,8 +280,13 @@ def cmd_morning(args) -> int:
         args.open = True
     preflight.require("morning", cfg, cfg.repos)
     if not args.dry:
-        missed.mark("ran", now)
-    return _run("morning", args, lambda stamp: morning.run(cfg, True if args.weekly else None, args.dry, stamp))
+        missed.mark("ran", now)  # до прогона: вход в систему посреди двухчасового прогона не должен спросить о нём
+    try:
+        return _run("morning", args, lambda stamp: morning.run(cfg, True if args.weekly else None, args.dry, stamp))
+    except Busy:
+        if not args.dry:
+            missed.mark("", now)  # прогон не состоялся: при входе спросить о нём, как о пропущенном
+        raise
 
 
 def cmd_prs(args) -> int:
@@ -288,7 +295,7 @@ def cmd_prs(args) -> int:
     repos = [r for r in cfg.repos if not args.repo or r.name.lower() == args.repo.lower()]
     if not repos:
         raise ValueError(_t("репозитория {} нет в конфиге", args.repo))
-    me = cfg.team.me or github.me()
+    me = github.me()  # как в review: иначе «проверен» в списке разошёлся бы с тем, что решит ревью
     rows = [row for r in repos for row in prs.listing(r, me)]
     if args.json:
         return _answer(args, {"prs": rows})
@@ -363,8 +370,10 @@ def cmd_report(args) -> int:
             raise ValueError(_t("у прогона {} нет JSON-итога", rid or "—"))
         print(saved.read_text(encoding="utf-8"))
         return 0
+    if not path and args.id:
+        raise ValueError(_t("отчёта {} нет (смотри pullwarden runs)", args.id))
     if not path:
-        print(_t("отчётов ещё нет") if not args.id else _t("отчёта {} нет", args.id))
+        print(_t("отчётов ещё нет"))
         return 1
     print(path)
     util.open_file(path)
@@ -382,8 +391,7 @@ def cmd_prompt(args) -> int:
         print(path)
         return 0
     if args.kind == "summary":
-        print(morning.summary_prompt(cfg, _t("(здесь будут результаты ревью)"), True, ""))
-        return 0
+        return _text(args, morning.summary_prompt(cfg, _t("(здесь будут результаты ревью)"), True, ""))
     repo = _one_repo(cfg, args.repo)
     from . import github
     numbers = _numbers(args.pr) if args.pr else []
@@ -392,7 +400,14 @@ def cmd_prompt(args) -> int:
     found = github.prs_by_number(repo.name, numbers[:1])
     if not found:
         raise ValueError(_t("PR #{} в {} не найден", numbers[0], repo.name))
-    print(review.prompt(repo, found[0]))
+    return _text(args, review.prompt(repo, found[0]))
+
+
+def _text(args, text: str) -> int:
+    """Текст для человека, с --json — тот же текст в обёртке: в stdout всё равно только JSON."""
+    if args.json:
+        return _answer(args, {"text": text})
+    print(text)
     return 0
 
 
@@ -446,12 +461,18 @@ def cmd_help(args) -> int:
     return 0
 
 
+def _positive(text: str) -> int:
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError(_t("нужно целое больше нуля, а не «{}»", text))
+    return int(text)
+
+
 def _duration(text: str) -> int:
-    """--wait: 90, 90s, 30m, 1h → секунды."""
-    m = re.fullmatch(r"(\d+)([smh]?)", text.strip())
+    """--wait: 90s, 30m, 1h → секунды. Единица обязательна: иначе `review --wait 123` молча принял бы номер PR за время."""
+    m = re.fullmatch(r"(\d+)([smh])", text.strip())
     if not m:
         raise argparse.ArgumentTypeError(_t("время: 90s, 30m или 1h, а не «{}»", text))
-    return int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)]
+    return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600}[m.group(2)]
 
 
 def _language() -> None:
@@ -548,7 +569,7 @@ def parser() -> argparse.ArgumentParser:
     _json_flag(ps)
     ps.set_defaults(func=cmd_prs)
     rs = sub.add_parser("runs", help=_t("прогоны: идёт, готово, частично, упал, прерван"))
-    rs.add_argument("--limit", type=int, default=20, help=_t("сколько последних показать"))
+    rs.add_argument("--limit", type=_positive, default=20, help=_t("сколько последних показать"))
     _json_flag(rs)
     rs.set_defaults(func=cmd_runs)
     sub.add_parser("watch", help=_t("смотреть ход последнего прогона")).set_defaults(func=cmd_watch)
@@ -583,8 +604,10 @@ def main(argv: list[str] | None = None) -> int:
         args.wait = util.RUN_TIMEOUT  # --wait без значения: дольше одного прогона ждать незачем
     try:
         return args.func(args)
-    except KeyboardInterrupt:  # прогон уже записал отчёт (guarded); трассировка тут не нужна
+    except KeyboardInterrupt:  # прогон уже записал отчёт (guarded); сюда — Ctrl+C вне прогона, например в --wait
         print(_t("\nпрервано"), file=sys.stderr)
+        if getattr(args, "json", False):
+            print(json.dumps(util.answer(args.cmd, None, 130, {"code": "interrupted", "message": "KeyboardInterrupt"}), indent=1))
         return 130
     except (FileNotFoundError, ValueError, RuntimeError) as e:
         code, kind = next((c, k) for t, c, k in ERRORS if isinstance(e, t))

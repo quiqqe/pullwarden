@@ -27,6 +27,7 @@
 | `pullwarden review --all [--repo owner/name]` | Ревью PR, у которых ревью ещё не было или есть коммит новее последнего ревью |
 | `pullwarden fix PR…` | Решить треды ревью: правки, пуш без force, ответы в треды. За вызов — PR одного репозитория |
 | `pullwarden morning [--weekly]` | Полный прогон: ревью по отбору, трекер, недельные метрики, сводка. Так идёт по расписанию |
+| `pullwarden morning --missed` | Запускается расписанием при входе в систему: если сегодняшний прогон по расписанию пропущен, спрашивает, запустить ли его |
 
 Каждый прогон берёт замок: на машине идёт один прогон за раз. `--dry` ничего не публикует и не пушит, но **модель всё равно
 запускает**, то есть тратит деньги.
@@ -89,7 +90,10 @@
 | `--dry` | Ничего не писать в GitHub. Модель всё равно запускается |
 | `--open` | Открыть отчёт после прогона |
 | `--json` | Один JSON-документ в stdout (см. [JSON](#json)) |
-| `--wait [ВРЕМЯ]` | Идёт другой прогон — ждать его, а не выходить с кодом 5. `90s`, `30m`, `1h`; без значения — до 2 часов (потолок одного прогона). Очереди нет: кто из ждущих пойдёт первым, не гарантируется |
+| `--wait [ВРЕМЯ]` | Идёт другой прогон — ждать его, а не выходить с кодом 5. `90s`, `30m`, `1h`: единица обязательна. Без значения — до 2 часов (потолок одного прогона). Очереди нет: кто из ждущих пойдёт первым, не гарантируется |
+
+`--wait` забирает следующее слово как своё значение, поэтому адреса PR пишите до него: `review 12 --wait`, или
+`--wait=30m`. `review --wait 12` завершится с кодом 2, а не примет PR 12 за двенадцать секунд.
 
 Только у `review`:
 
@@ -115,7 +119,8 @@
 
 ## JSON
 
-С `--json` команда печатает в stdout ровно один JSON-документ и больше ничего. Ход прогона — в stderr. Ошибки самого
+`--json` есть у всех команд, кроме `menu`, `help` и `watch`. С ним команда печатает в stdout ровно один JSON-документ
+и больше ничего. Ход прогона — в stderr. Ошибки самого
 разбора аргументов (неизвестный флаг) остаются текстом в stderr с кодом 2.
 
 ### Обёртка
@@ -226,6 +231,11 @@
 | `repo add` · `remove` | `{"name"}` |
 | `plugin list` | `{"plugins": [{"id", "path", "scope", "note", "enabled", "chosen"}]}` |
 | `schedule show` | `{"kind", "time", "days", "cron", "files", "commands"}` |
+| `schedule install` · `remove` | `{"message"}` |
+| `config init` · `prompt init` | `{"path"}` — созданный файл |
+| `plugin install` | `{"id", "scope", "message"}` |
+| `prompt review` · `summary` | `{"text"}` — текст промпта |
+| `morning --missed` | Без прогона: `{"missed": "not_due"}` (ничего не пропущено или сегодня уже спрашивали) или `{"missed": "declined"}`. При согласии — итог `morning` |
 
 ## Настройки
 
@@ -255,7 +265,7 @@
 
 | Что | Где |
 |---|---|
-| Конфиг | `~/.config/pullwarden/config.toml` (`%APPDATA%\pullwarden` на Windows); другой путь — переменная `PULLWARDEN_CONFIG` |
+| Конфиг | `~/.config/pullwarden/config.toml` (`%APPDATA%\pullwarden` на Windows); другой каталог — `XDG_CONFIG_HOME`, другой файл — `PULLWARDEN_CONFIG` |
 | Отчёты, итоги прогонов, сырые потоки агента | `~/.local/state/pullwarden/reports/` (`%LOCALAPPDATA%\pullwarden` на Windows); другой каталог — `XDG_STATE_HOME` |
 | Замок прогона | `run.lock` рядом с `reports/` |
 | Кэш списка PR | `~/.cache/pullwarden/`; другой каталог — `XDG_CACHE_HOME` |
@@ -301,6 +311,7 @@ jobs:
 
 ```bash
 pullwarden config init --lang ru
+pullwarden repo remove owner/repo --yes   # пример репозитория из init
 pullwarden repo add ~/code/app
 pullwarden config set team.me my-login
 pullwarden config set --repo owner/app max_prs 3
@@ -315,4 +326,4 @@ pullwarden review --all --dry
 - Упавший прогон раньше давал код 0, теперь 3. Ошибка вызова кое-где давала 1, теперь 2.
 - `schedule install` и `remove` во время прогона дают 5 вместо 1.
 - `config init` поверх существующего конфига даёт 2 вместо 1.
-- `report` без аргументов работает как раньше.
+- `report` без аргументов работает как раньше. `report ID` несуществующего прогона даёт 2 вместо 1.

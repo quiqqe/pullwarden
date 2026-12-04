@@ -1053,4 +1053,7 @@ EN = {
         "Overview with examples and exit codes: pullwarden help",
     "Справка по командам":
         "Command help",
+    "отчёта {} нет (смотри pullwarden runs)": "no report {} (see pullwarden runs)",
+    "репозитория {} уже нет в конфиге": "repository {} is no longer in the config",
+    "{} записан в конфиге отдельной таблицей — убери его вручную: {}": "{} is written as a separate table in the config; remove it by hand: {}",
 }
