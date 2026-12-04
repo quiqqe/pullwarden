@@ -163,18 +163,25 @@ Uninstalling keeps your config, reports and cache:
 | Command | What it does |
 |---|---|
 | `pullwarden` | Opens the menu |
-| `pullwarden review --prs 1,2` | Reviews exactly these PRs |
+| `pullwarden review 123 owner/name#45` | Reviews exactly these PRs (a number, `owner/name#N` or a PR link) |
 | `pullwarden review --all` | Reviews PRs with a new head since the last review |
-| `pullwarden fix --prs 1,2` | Resolves review threads: edits, push, replies |
+| `pullwarden fix 123` | Resolves review threads: edits, push, replies |
 | `pullwarden morning` | Full run: review, tracker, weekly metrics, report |
-| `pullwarden watch` | Follows the current run |
-| `pullwarden report` | Opens the latest report |
+| `pullwarden prs` · `runs` | Open PRs and whether they are reviewed · recent runs |
+| `pullwarden watch` · `report [ID]` | Follows the current run · opens a report |
 | `pullwarden doctor` | Checks tools, logins, clones, plugins, tracker |
+| `pullwarden config set KEY VALUE` · `repo add PATH` | Changes settings without the menu |
 | `pullwarden schedule install` · `show` · `remove` | Manages the OS schedule |
-| `pullwarden prompt review --pr N` | Prints the prompt |
+| `pullwarden help [COMMAND]` | Overview of all commands, or one in detail |
 
-With several repositories add `--repo owner/name`. `--dry` publishes and pushes nothing, but **still runs the model**, so it
-costs money.
+With several repositories a bare number needs `--repo owner/name`. `--dry` publishes and pushes nothing, but **still runs
+the model**, so it costs money.
+
+### For scripts and CI
+
+Everything in the menu is also a command. `--json` prints one JSON document with the result (findings, verdict, what
+was published, cost), exit codes tell done from partial, failed, busy or timed out, and `--wait` waits for a running
+pass. The full reference, with the JSON format and a GitHub Actions example, is in [docs/cli.md](docs/cli.md).
 
 ## 🧩 Engines
 
@@ -400,7 +407,7 @@ git clone https://github.com/quiqqe/pullwarden && cd pullwarden
 python3 -m unittest discover -s tests      # free: fake gh and engines, a local git remote
 ```
 
-The design notes, with the reason behind each safeguard, are in [docs/DESIGN.ru.md](docs/DESIGN.ru.md) (Russian).
+The design notes, with the reason behind each safeguard, are in [docs/DESIGN.ru.md](docs/DESIGN.ru.md) (Russian). Rules for changes, including keeping every menu action available as a command, are in [AGENTS.md](AGENTS.md).
 
 ## 📄 License
 
