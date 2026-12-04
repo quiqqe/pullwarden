@@ -48,17 +48,22 @@ def notify(title: str, text: str) -> None:
     try:
         if sys.platform == "darwin":
             # текст аргументами, а не внутри скрипта: кавычки в тексте ошибки не ломают AppleScript
-            subprocess.run(["osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
-                            "-e", "end run", title, text], capture_output=True, timeout=10)
+            _detached(["osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+                        "-e", "end run", title, text])
         elif sys.platform == "win32":
             ps = ("Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; "
                   "$n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true; "
                   f"$n.ShowBalloonTip(10000, '{title.replace(chr(39), '')}', '{text.replace(chr(39), '')}', 'Info'); Start-Sleep 5")
-            subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=30)
+            _detached(["powershell", "-NoProfile", "-Command", ps])
         else:
-            subprocess.run(["notify-send", title, text], capture_output=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
+            _detached(["notify-send", title, text])
+    except OSError:
         pass
+
+
+def _detached(cmd: list[str]) -> None:
+    """Не ждать: на Windows балун держит PowerShell 5 секунд, а прогон стартует после уведомления."""
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def open_file(path: Path) -> None:
@@ -161,13 +166,34 @@ def acquire(lock: "RunLock", wait: float) -> None:
         time.sleep(1)
 
 
-def write_outcome(reports: Path, o: RunOutcome, payload: dict) -> None:
-    """reports/<id>.json — через временный файл: читатель не увидит половину."""
+def write_json(path: Path, data) -> None:
+    """Через временный файл: читатель не увидит половину."""
     import json
-    path = reports / f"{o.id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, path)
+
+
+def write_outcome(reports: Path, o: RunOutcome, payload: dict) -> None:
+    write_json(reports / f"{o.id}.json", payload)
+
+
+def lock_path(reports: Path | None = None) -> Path:
+    """Замок прогона — рядом с reports/: один прогон на машину."""
+    if reports is None:
+        from .review import state_dir
+        reports = state_dir("reports")
+    return reports.parent / "run.lock"
+
+
+def report_for(reports: Path, rid: str) -> Path | None:
+    """Отчёт прогона: обычный или «ПРОГОН УПАЛ»."""
+    return next((p for p in (reports / f"{rid}.md", reports / f"{rid}-crash.md") if p.exists()), None)
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def answer(command: str, result=None, exit_code: int = 0, error: dict | None = None, run: dict | None = None,
@@ -190,7 +216,7 @@ def runs(reports: Path, limit: int = 20) -> list[dict]:
     силой или был до появления JSON): running — если это последний лог, замок занят и конца нет; иначе по маркеру конца."""
     import json
     logs = sorted(reports.glob("*.progress.log"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(limit, 0)]
-    live = running(reports.parent / "run.lock")
+    live = running(lock_path(reports))
     out = []
     for i, log in enumerate(logs):
         rid = log.name.removesuffix(".progress.log")
@@ -202,20 +228,24 @@ def runs(reports: Path, limit: int = 20) -> list[dict]:
             pass
         ended = log.read_text(encoding="utf-8").endswith("== END ==\n")
         status = "running" if i == 0 and live and not ended else ("unknown" if ended else "interrupted")
-        report = next((str(p) for p in (reports / f"{rid}.md", reports / f"{rid}-crash.md") if p.exists()), None)
+        report = report_for(reports, rid)
         out.append({"id": rid, "status": status, "started_at": None, "finished_at": None, "dry": None,
-                    "kind": rid.split("-")[0], "exit_code": None, "report": report})
+                    "kind": rid.split("-")[0], "exit_code": None, "report": str(report) if report else None})
     return out
+
+
+def timeout(o: RunOutcome) -> None:
+    o.status, o.error, o.finished_at = "timeout", {"code": "timeout", "message": _t("прогон дольше {} мин", RUN_TIMEOUT // 60)}, _now()
 
 
 def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) -> RunOutcome:
     """Прогон под замком, с caffeinate, общим таймаутом и отчётом «ПРОГОН УПАЛ» при любой ошибке. body(stamp) возвращает
     результат с .report (или путь к отчёту); итог пишется в reports/<id>.json при любом исходе."""
     import traceback
-    lock = RunLock(reports.parent / "run.lock")
+    lock = RunLock(lock_path(reports))
     acquire(lock, wait)
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
-    o = RunOutcome(f"{kind}-{stamp}", kind, "done", datetime.now().astimezone().isoformat(timespec="seconds"), dry=dry)
+    o = RunOutcome(f"{kind}-{stamp}", kind, "done", _now(), dry=dry)
     start_progress(reports / f"{kind}-{stamp}.progress.log")
     notify("pullwarden", _t("Прогон {} запущен", kind))  # по расписанию прогон стартует без окна — иначе его не видно
     awake = keep_awake()
@@ -230,8 +260,7 @@ def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) 
         notify("pullwarden", _t("Прогон {} оборван по таймауту", kind))
 
         def hard_exit():
-            o.status, o.error = "timeout", {"code": "timeout", "message": _t("прогон дольше {} мин", RUN_TIMEOUT // 60)}
-            o.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
+            timeout(o)
             try:
                 write_outcome(reports, o, envelope(o))
             except (OSError, TypeError, ValueError):
@@ -268,8 +297,8 @@ def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) 
         o.error = {"code": "interrupted" if interrupted else "crash", "message": f"{type(e).__name__}: {e}"}
     finally:
         if timed_out.is_set():
-            o.status, o.error = "timeout", {"code": "timeout", "message": _t("прогон дольше {} мин", RUN_TIMEOUT // 60)}
-        o.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
+            timeout(o)
+        o.finished_at = _now()
         timer.cancel()
         try:
             write_outcome(reports, o, envelope(o))

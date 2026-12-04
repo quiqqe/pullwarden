@@ -113,6 +113,13 @@ class Config:
     ui: Ui = field(default_factory=Ui)
     text: str = ""                 # исходный текст конфига: целиком уходит в промпт сводки
 
+    def repo(self, name: str) -> Repo:
+        """[[repo]] по owner/name без учёта регистра; нет такого — ValueError."""
+        found = next((r for r in self.repos if r.name.lower() == name.lower()), None)
+        if found is None:
+            raise ValueError(_t("репозитория {} нет в конфиге", name))
+        return found
+
 
 def config_path() -> Path:
     if os.environ.get("PULLWARDEN_CONFIG"):

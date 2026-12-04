@@ -50,12 +50,7 @@ def load_seen() -> dict:
 
 
 def mark_seen(done: dict) -> None:
-    seen = load_seen() | done
-    path = seen_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(seen, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    util.write_json(seen_path(), load_seen() | done)
 
 
 def candidates(repo: Repo, nodes: list[dict], me: str, seen: dict | None = None) -> tuple[list[dict], list[Skipped]]:
