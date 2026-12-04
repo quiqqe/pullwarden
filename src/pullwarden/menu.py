@@ -6,23 +6,19 @@ curses — в стандартной библиотеке на macOS и Linux; �
 Списки (лейблы, люди, файлы правил) подтягиваются из GitHub и клона; в каждом можно вписать своё значение.
 """
 import curses
-import json
 import os
-import re
 import shlex
 import subprocess
 import sys
-import tempfile
-from collections import Counter
 from datetime import datetime, timezone
-from importlib.resources import files
 from pathlib import Path
 
-from . import config, github, hostenv, skills, tomledit
+from . import config, github, hostenv, settings
 from . import i18n
 from .i18n import _t
+from .settings import (FIELD_KEYS, GLOBAL, PER_REPO, STATUS_KEYS, TEAM, TRACKER, TRACKER_MCP, TRACKER_ON, UI,
+                       current_value, git_out, models, prompt_template, save)
 
-DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 ACTIONS = [
     ("Полный прогон сейчас (ревью, трекер, сводка)", ["morning", "--open"]),
     ("Выбрать PR и проверить", "pick-review"),
@@ -35,165 +31,6 @@ ACTIONS = [
     ("Поставить расписание", ["schedule", "install"]),
     ("Снять расписание", ["schedule", "remove"]),
 ]
-RULE_FILES = ["CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", "CONTRIBUTING.md", ".github/copilot-instructions.md"]
-STATUS_KEYS = [("active", "в работе"), ("in_review", "на ревью"), ("ready_to_merge", "готовы к слитию"),
-               ("done", "готово"), ("cancelled", "отменены")]
-FIELD_KEYS = [("estimate", "оценка"), ("spent", "фактическое время"), ("returns", "возвраты с ревью"),
-              ("cycle_time", "cycle time"), ("review_time", "время на ревью")]
-_cache: dict = {}
-
-
-def _gh_lines(*args: str) -> list[str]:
-    """Строки ответа gh; нет gh, сети или прав — пустой список: значение всё равно можно вписать руками."""
-    if args not in _cache:
-        try:
-            _cache[args] = [x for x in dict.fromkeys(github.gh(*args).splitlines()) if x]
-        except (github.GhError, OSError):
-            _cache[args] = []
-    return _cache[args]
-
-
-def repo_labels(cfg, r) -> list[str]:
-    return _gh_lines("label", "list", "--repo", r.name, "--limit", "500", "--json", "name", "--jq", ".[].name")
-
-
-def people(cfg, r) -> list[str]:
-    """Авторы и ревьюеры последних PR во всех репозиториях конфига, самые активные первыми."""
-    seen = Counter()
-    for repo in cfg.repos:
-        key = ("pr", "list", "--repo", repo.name, "--state", "all", "--limit", "200", "--json", "author,latestReviews",
-               "--jq", ".[] | (.author.login, .latestReviews[].author.login)")
-        if key not in _cache:
-            try:
-                _cache[key] = [x for x in github.gh(*key).splitlines() if x]
-            except (github.GhError, OSError):
-                _cache[key] = []
-        seen.update(_cache[key])
-    return [login for login, _ in seen.most_common()]
-
-
-def me_first(cfg, r) -> list[str]:
-    me = _gh_lines("api", "user", "--jq", ".login")
-    return me + [x for x in people(cfg, r) if x not in me]
-
-
-def models(cfg, r) -> list[str]:
-    """Модели под движок, без списка в коде: новая модель появляется сама. claude — псевдонимы Claude Code (opus — всегда
-    последний Opus) и версии Anthropic из открытого каталога models.dev (его же берёт OpenCode), новые первыми;
-    opencode — `opencode models`; codex — `codex debug models`. "" — модель движка по умолчанию; нет сети — вписать руками."""
-    key = ("models", r.engine)
-    if key not in _cache:
-        found = {"claude": lambda: ["opus", "sonnet", "haiku"] + anthropic_models(), "codex": codex_models}.get(r.engine, opencode_models)
-        _cache[key] = [""] + found()
-    return _cache[key]
-
-
-def anthropic_models() -> list[str]:
-    import urllib.request
-    try:
-        # стандартный заголовок urllib сайт режет (403)
-        req = urllib.request.Request("https://models.dev/api.json", headers={"User-Agent": "pullwarden"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            found = json.load(resp)["anthropic"]["models"]
-    except (OSError, ValueError, KeyError):
-        return []
-    return [k for k, v in sorted(found.items(), key=lambda kv: kv[1].get("release_date") or "", reverse=True)]
-
-
-def codex_models() -> list[str]:
-    """Каталог самого Codex (`codex debug models`): только видимые в его выборе модели."""
-    try:
-        out = subprocess.run(["codex", "debug", "models"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-        return [m["slug"] for m in json.loads(out.stdout).get("models", []) if m.get("slug") and m.get("visibility") == "list"]
-    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
-        return []
-
-
-def opencode_models() -> list[str]:
-    try:
-        out = subprocess.run(["opencode", "models"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    return [x.strip() for x in out.stdout.splitlines() if "/" in x]
-
-
-def rule_files(cfg, r) -> list[str]:
-    root = Path(r.path)
-    return [f for f in RULE_FILES if (root / f).is_file()] + sorted(
-        str(p.relative_to(root)) for p in root.glob(".cursor/rules/*") if p.is_file())
-
-
-def tracker_servers(cfg) -> list[str]:
-    """MCP-серверы, которые видит движок первого репозитория в каталоге его клона: глобальный сервер другого проекта
-    сюда не попадёт, local перекрывает глобальный с тем же именем."""
-    if not cfg.repos:
-        return []
-    r = cfg.repos[0]
-    return [""] + list(hostenv.servers(r.engine, r.path))
-
-
-def skill_options(r) -> list[str]:
-    home = str(Path.home())
-    return skills.BUILTIN_REVIEW + [d.replace(home, "~", 1) for d in hostenv.skill_dirs(r.path)]
-
-
-def all_statuses(cfg, r) -> list[str]:
-    return list(dict.fromkeys(s for v in cfg.tracker.statuses.values() if isinstance(v, list) for s in v))
-
-
-# (подпись, секция, ключ, вид). Виды: bool, int, str, path, cmd, time, people,
-# ("choice", варианты) — по кругу; ("pick", варианты) — один из списка; ("multi", варианты) — галочки.
-UI = [("Язык / Language", "ui", "language", ("choice", lambda cfg, r: list(i18n.LANGS)))]
-GLOBAL = [
-    ("Время запуска по расписанию", "schedule", "time", "time"),
-    ("Дни запуска", "schedule", "days", ("multi", lambda cfg, r: DAYS)),
-    ("День недельных метрик", "schedule", "weekly_day", ("choice", lambda cfg, r: DAYS)),
-]
-TEAM = [
-    ("я (логин GitHub)", "team", "me", ("pick", me_first)),
-    ("старший", "team", "senior", ("pick", people)),
-    ("разработчики", "team", "devs", ("multi", people)),
-    ("боты (не считаются в метриках)", "team", "bots", ("multi", people)),
-    ("логины в трекере и имена", "team", "people", "people"),
-]
-TRACKER = [("трекер задач", "tracker", "kind", ("choice", lambda cfg, r: list(config.TRACKERS)))]
-TRACKER_ON = [
-    ("сервер трекера (MCP из настроек движка)", "tracker", "server", ("pick", lambda cfg, r: tracker_servers(cfg))),
-    ("проект", "tracker", "project", "str"),
-    ("задача «застряла» через, дней", "tracker", "stuck_days", "int"),
-    ("статусы и поля задач (необязательно)", "tracker", "statuses", "statusfields"),
-]
-TRACKER_MCP = [
-    ("инструменты чтения", "tracker", "read_tools", ("multi", lambda cfg, r: list(hostenv.READ_PATTERNS))),
-    ("файл инструкции для трекера", "tracker", "prompt_file", "path"),
-]
-PER_REPO = [
-    ("репозиторий на GitHub (owner/name)", "name", "str"),
-    ("локальный клон", "path", "path"),
-    ("движок", "engine", ("choice", lambda cfg, r: list(config.ENGINES))),
-    ("модель", "model", ("pick", models)),
-    ("брать PR только с лейблом", "label", ("pick", lambda cfg, r: [""] + repo_labels(cfg, r))),
-    ("лейблы-статусы PR", "status_labels", ("multi", repo_labels)),
-    ("файлы правил для ревью", "rules", ("multi", rule_files)),
-    ("писать в GitHub", "comment", "bool"),
-    ("пропускать draft", "skip_drafts", "bool"),
-    ("не брать PR с лейблами", "skip_labels", ("multi", lambda cfg, r: r.status_labels or repo_labels(cfg, r))),
-    ("лимит PR за прогон", "max_prs", "int"),
-    ("большой PR, строк", "big_pr_lines", "int"),
-    ("лейбл при блокерах", "labels_on_blockers", ("pick", lambda cfg, r: [""] + (r.status_labels or repo_labels(cfg, r)))),
-    ("лейбл, если можно мержить", "labels_on_merge_ok", ("pick", lambda cfg, r: [""] + (r.status_labels or repo_labels(cfg, r)))),
-    ("маркер своих комментариев", "marker", "str"),
-    ("как у меня на хосте (плагины, навыки, хуки, MCP)", "host", "bool"),
-    ("плагины для ревью (Claude Code)", "plugins", "plugins"),
-    ("субагентов на PR (0 — без них)", "subagents", "int0"),
-    ("навыки ревью", "skills", ("multi", lambda cfg, r: skill_options(r))),
-    ("навыки fix", "fix_skills", ("multi", lambda cfg, r: skill_options(r))),
-    ("свой раздел «что проверить» (файл)", "review_prompt", "prompt"),
-    ("дополнение к промпту ревью (файл)", "review_extra", "prompt"),
-    ("дополнение к промпту fix (файл)", "fix_extra", "prompt"),
-]
-
-
 def shown(kind, value) -> str:
     if kind == "plugins":
         return ", ".join(v.split("@")[0] for v in value) if value else _t("— никаких")
@@ -214,27 +51,6 @@ def shown(kind, value) -> str:
     if isinstance(kind, tuple) and kind[1] is models and not value:
         return _t("— по умолчанию")
     return str(value) if value not in ("", None) else _t("— не задано")
-
-
-def write_checked(path: Path, text: str) -> None:
-    """Через временный файл и проверку загрузчиком: прогон, читающий конфиг в этот момент, не увидит его пустым."""
-    target = path.resolve()  # конфиг-симлинк (dotfiles) остаётся симлинком: пишем в настоящий файл
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    try:
-        config.load(Path(tmp), need_repos=False)
-    except (ValueError, FileNotFoundError):
-        os.unlink(tmp)
-        raise
-    if target.exists():
-        os.chmod(tmp, target.stat().st_mode & 0o777)  # права файла — как были (mkstemp дал бы 600)
-    os.replace(tmp, target)
-
-
-def save(cfg: config.Config, section: str, key: str, value, index: int) -> None:
-    write_checked(cfg.path, tomledit.set_value(cfg.path.resolve().read_text(encoding="utf-8"), section, key, value, index))
 
 
 def status(stdscr, text: str) -> None:
@@ -445,22 +261,10 @@ def change(stdscr, cfg, repo, kind, value, key: str = ""):
     s = ask(stdscr, _t("новое значение"), str(value or ""))
     if s is None:
         return None, _t("отменено")
-    if kind == "int":
-        if not (s.isdigit() and int(s) > 0):
-            return None, _t("нужно целое больше нуля, а не «{}»", s)
-        return int(s), None
-    if kind == "int0":
-        if not s.isdigit():
-            return None, _t("нужно целое 0 или больше, а не «{}»", s)
-        return int(s), None
-    if kind == "time":
-        m = re.fullmatch(r"(\d{1,2}):(\d{2})", s)
-        if s and not (m and int(m.group(1)) < 24 and int(m.group(2)) < 60):
-            return None, _t("нужно ЧЧ:ММ, а не «{}»", s)
-        return (f"{int(m.group(1)):02d}:{m.group(2)}" if s else ""), None
-    if kind == "path" and s and not Path(s).expanduser().exists():
-        return None, _t("нет такого пути: {}", s)
-    return s, None
+    try:
+        return settings.parse(cfg, settings.Setting("", "", key, kind, -1, repo), s), None
+    except ValueError as e:
+        return None, str(e)
 
 
 SCOPES = [("local", "только у меня и только в этом проекте"), ("project", "в репозитории — у всей команды после коммита"),
@@ -494,21 +298,9 @@ def edit_plugins(stdscr, repo, value):
     return ids, None
 
 
-def prompt_template(key: str) -> str:
-    if key == "review_prompt":
-        from .review import SECTIONS
-        start, end = SECTIONS[i18n.lang()]
-        check = i18n.prompt("review").split(start, 1)[1].split(end, 1)[0]
-        return (_t("Свой раздел «что проверить»: заменяет стандартный ниже. Формат ответа (блоки "
-                   "комментариев, вердикт)\npullwarden допишет сам — его здесь не нужно.\n\n") + check.replace("`{head_ref}`", "`PR`").strip() + "\n")
-    what = _t("ревью") if key == "review_extra" else _t("решения комментариев")
-    return _t("Дополнение к промпту {}: правила и акценты команды, что игнорировать. Пиши обычным "
-              "текстом.\n", what)
-
-
 def edit_prompt(stdscr, repo, value, key: str):
     """Путь к файлу промпта; файла нет — создаётся шаблон и открывается в $EDITOR. Пусто — стандартный."""
-    default = str(config.config_path().parent / f"{repo.name.replace('/', '_')}-{key}.md").replace(str(Path.home()), "~", 1)
+    default = settings.prompt_default(repo, key)
     s = ask(stdscr, _t("файл (нет — создам шаблон; пусто — стандартный)"), value or default)
     if s is None:
         return None, _t("отменено")
@@ -557,14 +349,6 @@ def edit_status_fields(stdscr, cfg):
             return (st, fl), None
 
 
-def git_out(*args: str) -> str:
-    try:
-        r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-    return r.stdout.strip() if r.returncode == 0 else ""
-
-
 def add_repo(stdscr, cfg: config.Config) -> str:
     """Репозиторий по пути к клону: owner/name берётся из origin, его можно поправить."""
     path = ask(stdscr, _t("путь к локальному клону"), git_out("rev-parse", "--show-toplevel"))
@@ -573,29 +357,13 @@ def add_repo(stdscr, cfg: config.Config) -> str:
     root = Path(path).expanduser()
     if not path or not (root / ".git").exists():
         return _t("не git-клон: «{}»", path)
-    m = re.search(r"github\.com[:/]+([^/]+/[^/]+?)(?:\.git)?/?$", git_out("-C", str(root), "remote", "get-url", "origin"))
-    name = ask(stdscr, _t("репозиторий на GitHub (owner/name)"), m.group(1) if m else "")
+    name = ask(stdscr, _t("репозиторий на GitHub (owner/name)"), settings.origin_name(root))
     if name is None:
         return _t("отменено")
-    if name in [r.name for r in cfg.repos]:
-        return _t("{} уже есть", name)
-    rules = [f for f in RULE_FILES if (root / f).is_file()]
-    block = (f"\n[[repo]]\nname = {tomledit.dump(name)}\npath = {tomledit.dump(path)}\n"
-             f"rules = {tomledit.dump(rules)}\n")
-    write_checked(cfg.path, cfg.path.resolve().read_text(encoding="utf-8").rstrip("\n") + "\n" + block)
-    return _t("добавлен {} — ниже его настройки", name)
-
-
-def current_value(cfg: config.Config, data: tuple):
-    """Значение настройки после загрузки конфига — с умолчаниями, а не только то, что написано в файле."""
-    sec, key, kind, idx, repo = data
-    obj = repo if repo else {"ui": cfg.ui, "schedule": cfg.schedule, "tracker": cfg.tracker, "team": cfg.team}[sec]
-    if kind == "statusfields":
-        return obj.statuses, obj.fields
-    if key.startswith(("statuses.", "fields.")):
-        group, sub = key.split(".", 1)
-        return getattr(obj, group).get(sub, [] if group == "statuses" else "")
-    return getattr(obj, key)
+    try:
+        return _t("добавлен {} — ниже его настройки", settings.add_repo(cfg, path, name))
+    except ValueError as e:
+        return str(e)
 
 
 def rows_for(cfg: config.Config) -> list[tuple]:
@@ -678,8 +446,7 @@ def menu(stdscr):
                     if (ask(stdscr, _t("удалить {} из конфига? да/нет", name), "") or "").lower() not in (_t("да"), "y", "yes"):
                         msg = _t("не удалено")
                         continue
-                    text = tomledit.remove_table(cfg.path.resolve().read_text(encoding="utf-8"), "repo", data[1])
-                    write_checked(cfg.path, text)
+                    settings.remove_repo(cfg, name)
                     msg = _t("{} убран из конфига (клон не тронут)", name)
                     continue
                 if typ == "act":

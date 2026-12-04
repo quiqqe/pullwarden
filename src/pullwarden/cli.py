@@ -42,6 +42,8 @@ def cmd_config(args) -> int:
         if not args.json:
             print(_t("создан: {} — впиши свои репозитории", path))
         return _answer(args, {"path": str(path)})
+    if args.action in ("get", "set", "unset", "options"):
+        return _config_key(args)
     cfg = _load()
     if args.json:
         from .results import to_dict
@@ -53,6 +55,90 @@ def cmd_config(args) -> int:
     for r in cfg.repos:
         print(_t("  {}  {}  движок {}{}{}{}", r.name, r.path, r.engine, ' ' + r.model if r.model else '', _t("  лейбл ") + r.label if r.label else '', '' if r.comment else _t("  (без записи в GitHub)")))
     print(_t("расписание: {} {}", cfg.schedule.time or _t("нет"), ','.join(cfg.schedule.days) if cfg.schedule.time else ''))
+    return 0
+
+
+def _config_key(args) -> int:
+    from . import settings
+    if not args.key:
+        raise ValueError(_t("укажи настройку: schedule.time или с --repo — model"))
+    cfg = _load(need_repos=False)
+    st = settings.lookup(cfg, args.key, args.repo or "")
+    shown = f"{st.repo.name} {st.key}" if st.repo else args.key
+    if args.action == "get":
+        value = settings.value_of(cfg, st)
+        if args.json:
+            return _answer(args, {"key": args.key, "repo": st.repo.name if st.repo else None, "value": value})
+        print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+        return 0
+    if args.action == "options":
+        kind = st.kind[0] if isinstance(st.kind, tuple) else st.kind
+        result = {"key": args.key, "repo": st.repo.name if st.repo else None, "kind": kind, "value": settings.value_of(cfg, st),
+                  "options": settings.options(cfg, st), "free": kind not in ("choice", "bool")}
+        if args.json:
+            return _answer(args, result)
+        print(_t("{}: вид {}, сейчас {}", shown, kind, json.dumps(result["value"], ensure_ascii=False)))
+        for o in result["options"]:
+            print(f"  {o or '«»'}")
+        return 0
+    if args.action == "set":
+        if args.value is None:
+            raise ValueError(_t("укажи значение: pullwarden config set {} ЗНАЧЕНИЕ", args.key))
+        value = settings.parse(cfg, st, args.value)
+        notes = settings.set_value(cfg, st, value)
+    else:
+        value, notes = None, settings.unset(cfg, st)
+    if args.json:
+        return _answer(args, {"key": args.key, "repo": st.repo.name if st.repo else None, "value": value, "notes": notes})
+    print(_t("сохранено: {} → {}", shown, json.dumps(value, ensure_ascii=False)) if args.action == "set" else _t("убрано: {} (действует значение по умолчанию)", shown))
+    for n in notes:
+        print(n)
+    return 0
+
+
+def cmd_repo(args) -> int:
+    from . import settings
+    cfg = _load(need_repos=False)
+    if args.action == "list":
+        rows = [{"name": r.name, "path": r.path, "engine": r.engine, "model": r.model, "label": r.label, "comment": r.comment}
+                for r in cfg.repos]
+        if args.json:
+            return _answer(args, {"repos": rows})
+        for r in rows:
+            print(f"{r['name']:<32} {r['path']}  {r['engine']} {r['model']}")
+        return 0
+    if not args.target:
+        raise ValueError(_t("укажи путь к клону (add) или owner/name (remove)"))
+    if args.action == "add":
+        name = settings.add_repo(cfg, args.target, args.name or "")
+        text = _t("добавлен {}", name)
+    else:
+        if not args.yes:
+            raise ValueError(_t("удаление {} из конфига: повтори с --yes (клон не трогается)", args.target))
+        name = settings.remove_repo(cfg, args.target)
+        text = _t("{} убран из конфига (клон не тронут)", name)
+    if args.json:
+        return _answer(args, {"name": name})
+    print(text)
+    return 0
+
+
+def cmd_plugin(args) -> int:
+    from . import settings
+    cfg = _load()
+    if args.action == "list":
+        rows = settings.plugin_list(_one_repo(cfg, args.repo))
+        if args.json:
+            return _answer(args, {"plugins": rows})
+        for p in rows:
+            print(f"{'[x]' if p['chosen'] else '[ ]'} {p['id']:<48} {p['scope'] or _t('не установлен')}")
+        return 0
+    if not args.id:
+        raise ValueError(_t("укажи плагин: имя@маркетплейс"))
+    out = settings.plugin_install(cfg, _one_repo(cfg, args.repo).name, args.id, args.scope)
+    if args.json:
+        return _answer(args, {"id": args.id, "scope": args.scope, "message": out})
+    print(out)
     return 0
 
 
@@ -149,7 +235,7 @@ def _run(kind: str, args, body) -> int:
 
 
 def _one_repo(cfg, name):
-    repos = [r for r in cfg.repos if not name or r.name == name]
+    repos = [r for r in cfg.repos if not name or r.name.lower() == name.lower()]
     if len(repos) != 1:
         raise ValueError(_t("репозиторий {} не найден в конфиге", name) if name else _t("в конфиге несколько репозиториев — укажи --repo"))
     return repos[0]
@@ -288,6 +374,13 @@ def cmd_report(args) -> int:
 def cmd_prompt(args) -> int:
     from . import morning, review
     cfg = _load()
+    if args.kind == "init":
+        from . import settings
+        path = settings.prompt_init(cfg, _one_repo(cfg, args.repo).name, args.key or "")
+        if args.json:
+            return _answer(args, {"path": str(path)})
+        print(path)
+        return 0
     if args.kind == "summary":
         print(morning.summary_prompt(cfg, _t("(здесь будут результаты ревью)"), True, ""))
         return 0
@@ -344,11 +437,29 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("menu", help=_t("меню: запуск и настройки стрелками (то же, что pullwarden без аргументов)"))
-    c = sub.add_parser("config", help=_t("конфиг: init — создать пример, show — показать"))
-    c.add_argument("action", choices=["init", "show"])
+    c = sub.add_parser("config", help=_t("конфиг: init, show; настройки — get, set, unset, options"))
+    c.add_argument("action", choices=["init", "show", "get", "set", "unset", "options"])
+    c.add_argument("key", nargs="?", help=_t("настройка: schedule.time, team.me…; с --repo — поле репозитория (model)"))
+    c.add_argument("value", nargs="?", help=_t("для set: строка, число, true/false; списки и таблицы — JSON"))
+    c.add_argument("--repo", help=_t("owner/name: настройка этого репозитория"))
     c.add_argument("--lang", choices=list(i18n.LANGS), help=_t("язык: меню, сообщения, промпты и комментарии"))
     _json_flag(c)
     c.set_defaults(func=cmd_config)
+    rp_ = sub.add_parser("repo", help=_t("репозитории в конфиге: list, add ПУТЬ, remove owner/name --yes"))
+    rp_.add_argument("action", choices=["list", "add", "remove"])
+    rp_.add_argument("target", nargs="?", help=_t("add — путь к клону; remove — owner/name"))
+    rp_.add_argument("--name", help=_t("add: owner/name, если origin не на GitHub"))
+    rp_.add_argument("--yes", action="store_true", help=_t("remove: подтвердить удаление"))
+    _json_flag(rp_)
+    rp_.set_defaults(func=cmd_repo)
+    pl = sub.add_parser("plugin", help=_t("плагины Claude Code для ревью: list, install ИМЯ@МАРКЕТПЛЕЙС"))
+    pl.add_argument("action", choices=["list", "install"])
+    pl.add_argument("id", nargs="?", help=_t("плагин для install"))
+    pl.add_argument("--repo", help=_t("owner/name из конфига; нужен, если репозиториев несколько"))
+    pl.add_argument("--scope", default="local", choices=["local", "project", "user"],
+                    help=_t("куда ставить: local — только у меня в этом проекте, project — всей команде, user — во всех проектах"))
+    _json_flag(pl)
+    pl.set_defaults(func=cmd_plugin)
     d = sub.add_parser("doctor", help=_t("проверить git, gh и движки"))
     _json_flag(d)
     d.set_defaults(func=cmd_doctor)
@@ -391,10 +502,12 @@ def parser() -> argparse.ArgumentParser:
     rp.add_argument("id", nargs="?", default="", help=_t("id прогона; без него — последний"))
     _json_flag(rp)
     rp.set_defaults(func=cmd_report)
-    pp = sub.add_parser("prompt", help=_t("показать промпт: review — для PR, summary — сводки"))
-    pp.add_argument("kind", choices=["review", "summary"])
-    pp.add_argument("--repo")
+    pp = sub.add_parser("prompt", help=_t("промпт: review — для PR, summary — сводки, init — свой файл из шаблона"))
+    pp.add_argument("kind", choices=["review", "summary", "init"])
+    pp.add_argument("key", nargs="?", help=_t("для init: review_prompt, review_extra или fix_extra"))
+    pp.add_argument("--repo", help=_t("owner/name из конфига; нужен, если репозиториев несколько"))
     pp.add_argument("--pr", default="", help=_t("номер PR для review"))
+    _json_flag(pp)
     pp.set_defaults(func=cmd_prompt)
     return ap
 

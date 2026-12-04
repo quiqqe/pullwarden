@@ -949,4 +949,72 @@ EN = {
         "not a PR address: \"{}\" (use N, owner/name#N or a PR link)",
     "номер {} без репозитория: в конфиге несколько — укажи owner/name#N или --repo":
         "number {} has no repository and the config has several: use owner/name#N or --repo",
+    "нет настройки {}; есть: {} (настройки репозитория — с --repo)":
+        "no setting {}; available: {} (repository settings take --repo)",
+    "нужен JSON-список, а не «{}»":
+        "a JSON list is needed, not \"{}\"",
+    "нужен JSON-объект, а не «{}»":
+        "a JSON object is needed, not \"{}\"",
+    "конфиг сейчас правит другой процесс: {}":
+        "another process is editing the config: {}",
+    "расписание в планировщике прежнее: pullwarden schedule install, чтобы применить":
+        "the OS scheduler still has the old schedule: run pullwarden schedule install to apply",
+    "нужно имя репозитория owner/name, а не «{}»":
+        "a repository name owner/name is needed, not \"{}\"",
+    "промпт: review_prompt, review_extra или fix_extra, а не «{}»":
+        "prompt: review_prompt, review_extra or fix_extra, not \"{}\"",
+    "область: local, project или user, а не «{}»":
+        "scope: local, project or user, not \"{}\"",
+    "у репозитория нет настройки {}; есть: {}":
+        "repositories have no setting {}; available: {}",
+    "нужно true или false, а не «{}»":
+        "true or false is needed, not \"{}\"",
+    "нужен список строк, а не «{}»":
+        "a list of strings is needed, not \"{}\"",
+    "нужно одно из: {}, а не «{}»":
+        "one of {} is needed, not \"{}\"",
+    "нужен JSON, а не «{}»":
+        "JSON is needed, not \"{}\"",
+    "добавлен {}":
+        "added {}",
+    "укажи настройку: schedule.time или с --repo — model":
+        "name a setting: schedule.time, or model with --repo",
+    "{}: вид {}, сейчас {}":
+        "{}: kind {}, now {}",
+    "убрано: {} (действует значение по умолчанию)":
+        "removed: {} (the default applies)",
+    "укажи путь к клону (add) или owner/name (remove)":
+        "give a clone path (add) or owner/name (remove)",
+    "укажи плагин: имя@маркетплейс":
+        "name a plugin: name@marketplace",
+    "конфиг: init, show; настройки — get, set, unset, options":
+        "config: init, show; settings: get, set, unset, options",
+    "настройка: schedule.time, team.me…; с --repo — поле репозитория (model)":
+        "setting: schedule.time, team.me…; with --repo, a repository field (model)",
+    "для set: строка, число, true/false; списки и таблицы — JSON":
+        "for set: a string, number, true/false; lists and tables as JSON",
+    "owner/name: настройка этого репозитория":
+        "owner/name: a setting of this repository",
+    "репозитории в конфиге: list, add ПУТЬ, remove owner/name --yes":
+        "repositories in the config: list, add PATH, remove owner/name --yes",
+    "add — путь к клону; remove — owner/name":
+        "add: path to the clone; remove: owner/name",
+    "add: owner/name, если origin не на GitHub":
+        "add: owner/name if origin is not on GitHub",
+    "remove: подтвердить удаление":
+        "remove: confirm the removal",
+    "плагины Claude Code для ревью: list, install ИМЯ@МАРКЕТПЛЕЙС":
+        "Claude Code plugins for review: list, install NAME@MARKETPLACE",
+    "плагин для install":
+        "plugin to install",
+    "куда ставить: local — только у меня в этом проекте, project — всей команде, user — во всех проектах":
+        "where to install: local is just me in this project, project is the whole team, user is all my projects",
+    "промпт: review — для PR, summary — сводки, init — свой файл из шаблона":
+        "prompt: review for a PR, summary for the summary, init creates your own file from a template",
+    "для init: review_prompt, review_extra или fix_extra":
+        "for init: review_prompt, review_extra or fix_extra",
+    "укажи значение: pullwarden config set {} ЗНАЧЕНИЕ":
+        "give a value: pullwarden config set {} VALUE",
+    "удаление {} из конфига: повтори с --yes (клон не трогается)":
+        "removing {} from the config: repeat with --yes (the clone is not touched)",
 }
