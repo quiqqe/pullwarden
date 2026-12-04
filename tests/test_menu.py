@@ -32,7 +32,6 @@ path = "/tmp"
 comment = true
 status_labels = ["На ревью", "Готово"]
 """
-N_ACT = len(menu.ACTIONS)
 
 
 def _positions(text=CONFIG):
@@ -230,7 +229,7 @@ class MenuUiTest(unittest.TestCase):
 
     def test_doctor_action_runs_and_returns(self):
         ui = Ui()
-        ui.keys(*go(N_ACT - 3), ENTER)                                 # «Проверить окружение»
+        ui.keys(*go([t for t, _ in menu.ACTIONS].index("Проверить окружение")), ENTER)
         ui.expect("git")
         ui.expect("Enter — вернуться в меню")                           # меню снова читает клавиши только после этого
         ui.keys(ENTER)

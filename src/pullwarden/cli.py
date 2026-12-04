@@ -396,6 +396,56 @@ def cmd_prompt(args) -> int:
     return 0
 
 
+HELP_GROUPS = [
+    ("Запуски", ["review", "fix", "morning"]),
+    ("Что происходит", ["prs", "runs", "report", "watch", "doctor"]),
+    ("Настройки", ["config", "repo", "plugin", "prompt", "schedule"]),
+    ("Меню и справка", ["menu", "help"]),
+]
+
+
+def help_text(ap: argparse.ArgumentParser) -> str:
+    """Обзор команд: подписи берутся из самого парсера — справка не отстаёт от команд."""
+    sub = next(a for a in ap._actions if isinstance(a, argparse._SubParsersAction))
+    helps = {c.dest: c.help for c in sub._choices_actions}
+    lines = [_t("pullwarden {} — ревью PR и решение комментариев силами AI-агентов", __version__), "",
+             _t("Всё, что есть в меню, есть и командой. Подробно о команде: pullwarden help КОМАНДА"), ""]
+    for title, names in HELP_GROUPS:
+        lines.append(_t(title) + ":")
+        lines += [f"  {n:<10} {helps[n]}" for n in names]
+        lines.append("")
+    lines += [_t("Примеры:"),
+              "  pullwarden review 123                    " + _t("# PR единственного репозитория конфига"),
+              "  pullwarden review owner/name#123 --dry   " + _t("# без записи в GitHub"),
+              "  pullwarden fix https://github.com/owner/name/pull/123",
+              "  pullwarden review --all --json > result.json",
+              "  pullwarden config set schedule.time 12:00",
+              "  pullwarden config set --repo owner/name model opus",
+              "",
+              _t("Для скриптов: --json — один JSON в stdout, ход прогона — в stderr."),
+              _t("Коды выхода: 0 сделано, 1 частично, 2 неверный вызов или окружение, 3 прогон упал, 4 таймаут, 5 идёт другой "
+                 "прогон, 130 прервано."),
+              _t("Документация: docs/cli.md в репозитории pullwarden.")]
+    return "\n".join(lines)
+
+
+def cmd_help(args) -> int:
+    ap = parser()
+    if args.topic:
+        sub = next(a for a in ap._actions if isinstance(a, argparse._SubParsersAction))
+        if args.topic not in sub.choices:
+            raise ValueError(_t("нет команды {}; список: pullwarden help", args.topic))
+        text = sub.choices[args.topic].format_help()
+    else:
+        text = help_text(ap)
+    if sys.stdout.isatty():
+        import pydoc
+        pydoc.pager(text)  # длинный текст — постранично (less), как man
+    else:
+        print(text)
+    return 0
+
+
 def _duration(text: str) -> int:
     """--wait: 90, 90s, 30m, 1h → секунды."""
     m = re.fullmatch(r"(\d+)([smh]?)", text.strip())
@@ -433,10 +483,14 @@ def _json_flag(p) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="pullwarden", description=_t("Ревью PR и решение комментариев силами AI-агентов"))
+    ap = argparse.ArgumentParser(prog="pullwarden", description=_t("Ревью PR и решение комментариев силами AI-агентов"),
+                                 epilog=_t("Обзор с примерами и кодами выхода: pullwarden help"))
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("menu", help=_t("меню: запуск и настройки стрелками (то же, что pullwarden без аргументов)"))
+    hp = sub.add_parser("help", help=_t("справка: обзор команд или подробно об одной"))
+    hp.add_argument("topic", nargs="?", metavar=_t("КОМАНДА"))
+    hp.set_defaults(func=cmd_help)
     c = sub.add_parser("config", help=_t("конфиг: init, show; настройки — get, set, unset, options"))
     c.add_argument("action", choices=["init", "show", "get", "set", "unset", "options"])
     c.add_argument("key", nargs="?", help=_t("настройка: schedule.time, team.me…; с --repo — поле репозитория (model)"))
@@ -467,7 +521,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("action", choices=["install", "remove", "show"])
     _json_flag(s)
     s.set_defaults(func=cmd_schedule)
-    r = sub.add_parser("review", help=_t("ревью PR"))
+    r = sub.add_parser("review", help=_t("ревью PR: по адресам или --all — отбор по новым коммитам"))
     r.add_argument("targets", nargs="*", metavar="PR", help=_t("123, owner/name#123 или ссылка на PR; можно несколько"))
     r.add_argument("--repo", help=_t("owner/name из конфига; по умолчанию все"))
     r.add_argument("--prs", help=_t("номера PR через запятую: ревьюить ровно их"))
