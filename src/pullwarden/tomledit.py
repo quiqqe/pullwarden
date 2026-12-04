@@ -92,6 +92,26 @@ def set_value(text: str, section: str, key: str, value, index: int = -1) -> str:
     return out
 
 
+def unset(text: str, section: str, key: str, index: int = -1) -> str:
+    """Убрать ключ из секции (вместе с многострочным значением); нет ключа или секции — текст как был."""
+    lines = text.split("\n")
+    try:
+        start, end = _bounds(lines, section, index)
+    except KeyError:
+        if index >= 0:
+            raise
+        return text
+    for i in range(start, end):
+        m = KEYLINE.match(lines[i])
+        if m and m.group(2) == key:
+            last, _ = _value_end(lines, i, len(m.group(1)) + len(key) + len(m.group(3)))
+            del lines[i:last + 1]
+            break
+    out = "\n".join(lines)
+    tomllib.loads(out)
+    return out
+
+
 def remove_table(text: str, section: str, index: int) -> str:
     """Убрать index-ю [[section]] целиком, с заголовком."""
     lines = text.split("\n")
