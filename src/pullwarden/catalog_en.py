@@ -1017,4 +1017,40 @@ EN = {
         "give a value: pullwarden config set {} VALUE",
     "удаление {} из конфига: повтори с --yes (клон не трогается)":
         "removing {} from the config: repeat with --yes (the clone is not touched)",
+    "ревью PR: по адресам или --all — отбор по новым коммитам":
+        "review PRs: by address, or --all for PRs with new commits",
+    "Запуски":
+        "Runs",
+    "Что происходит":
+        "Status",
+    "Настройки":
+        "Settings",
+    "Меню и справка":
+        "Menu and help",
+    "pullwarden {} — ревью PR и решение комментариев силами AI-агентов":
+        "pullwarden {}: AI pull request review and review comment fixes",
+    "Всё, что есть в меню, есть и командой. Подробно о команде: pullwarden help КОМАНДА":
+        "Everything in the menu is also a command. Details on a command: pullwarden help COMMAND",
+    "Примеры:":
+        "Examples:",
+    "# PR единственного репозитория конфига":
+        "# a PR of the only configured repository",
+    "# без записи в GitHub":
+        "# without writing to GitHub",
+    "Для скриптов: --json — один JSON в stdout, ход прогона — в stderr.":
+        "For scripts: --json prints one JSON document on stdout; progress goes to stderr.",
+    "Коды выхода: 0 сделано, 1 частично, 2 неверный вызов или окружение, 3 прогон упал, 4 таймаут, 5 идёт другой прогон, 130 прервано.":
+        "Exit codes: 0 done, 1 partial, 2 bad call or environment, 3 run failed, 4 timeout, 5 another run in progress, 130 interrupted.",
+    "Документация: docs/cli.md в репозитории pullwarden.":
+        "Documentation: docs/cli.md in the pullwarden repository.",
+    "нет команды {}; список: pullwarden help":
+        "no command {}; see pullwarden help",
+    "справка: обзор команд или подробно об одной":
+        "help: an overview of commands or details on one",
+    "КОМАНДА":
+        "COMMAND",
+    "Обзор с примерами и кодами выхода: pullwarden help":
+        "Overview with examples and exit codes: pullwarden help",
+    "Справка по командам":
+        "Command help",
 }

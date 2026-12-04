@@ -167,5 +167,26 @@ class WaitTest(Env):
             holder.stdout.close()
 
 
+class ParityTest(unittest.TestCase):
+    """CLI — полноценная замена меню: каждое действие меню — команда, каждая команда — в справке."""
+
+    def subcommands(self):
+        import argparse
+        ap = cli.parser()
+        return next(a for a in ap._actions if isinstance(a, argparse._SubParsersAction)).choices
+
+    def test_every_command_is_in_help_once(self):
+        grouped = [n for _, names in cli.HELP_GROUPS for n in names]
+        self.assertEqual(sorted(grouped), sorted(self.subcommands()))
+
+    def test_every_menu_action_is_a_command(self):
+        from pullwarden import menu
+        picks = {"pick-review": ["review", "o/r#1"], "pick-fix": ["fix", "o/r#1"], "pick-fix-dry": ["fix", "o/r#1", "--dry"]}
+        for title, action in menu.ACTIONS:
+            argv = action if isinstance(action, list) else picks[action]
+            args = cli.parser().parse_args(argv)  # не разобралась — SystemExit, тест упадёт
+            self.assertIn(args.cmd, self.subcommands(), title)
+
+
 if __name__ == "__main__":
     unittest.main()
