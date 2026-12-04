@@ -131,6 +131,17 @@ class MorningRunTest(unittest.TestCase):
             morning.run(cfg_with(""), weekly=False, dry=True)
         self.assertIn("без заголовка", str(e.exception))
 
+    def test_guarded_notifies_start_before_work_and_end(self):
+        reports = review.state_dir("reports")
+        sent, orig = [], util.notify
+        util.notify = lambda title, text: sent.append(text)
+        try:
+            util.guarded("morning", reports, lambda stamp: sent.append("работа") or reports / "x.md")
+        finally:
+            util.notify = orig
+        self.assertEqual(sent[:2], ["Прогон morning запущен", "работа"])
+        self.assertTrue(sent[-1].startswith("Отчёт morning"))
+
     def test_guarded_failure_report_lock_and_end(self):
         reports = review.state_dir("reports")
         boom = lambda stamp: (_ for _ in ()).throw(RuntimeError("отбор PR упал"))  # noqa: E731
