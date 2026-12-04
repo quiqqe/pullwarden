@@ -1,26 +1,54 @@
 """Командная строка pullwarden."""
 import argparse
+import json
+import re
 import shutil
 import sys
 
 from . import __version__, config, engines, schedule
 from . import i18n
 from .i18n import _t
+from .util import Busy
+
+
+class BadConfig(ValueError):
+    """Конфиг не найден или не читается: код 2, error.code bad_config."""
+
+
+def _load(**kw) -> config.Config:
+    try:
+        return config.load(**kw)
+    except (FileNotFoundError, ValueError) as e:
+        raise BadConfig(str(e)) from None
+
+
+def _answer(args, result=None, code: int = 0) -> int:
+    """С --json — единственный JSON в stdout; без него ничего не печатает: текст для человека печатает команда."""
+    if getattr(args, "json", False):
+        from . import util
+        print(json.dumps(util.answer(args.cmd, result, code), ensure_ascii=False, indent=1))
+    return code
 
 
 def cmd_config(args) -> int:
     path = config.config_path()
     if args.action == "init":
         if path.exists():
-            print(_t("уже есть: {}", path))
-            return 1
-        if args.lang or sys.stdin.isatty():
+            raise ValueError(_t("уже есть: {}", path))
+        if args.lang or (sys.stdin.isatty() and not args.json):
             i18n.set_lang(args.lang or ("ru" if input("Language / Язык: [1] English  [2] Русский: ").strip() == "2" else "en"))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(config.example(), encoding="utf-8")
-        print(_t("создан: {} — впиши свои репозитории", path))
-        return 0
-    cfg = config.load()
+        if not args.json:
+            print(_t("создан: {} — впиши свои репозитории", path))
+        return _answer(args, {"path": str(path)})
+    cfg = _load()
+    if args.json:
+        from .results import to_dict
+        shown = to_dict(cfg)
+        shown.pop("text", None)  # сырой конфиг: в нём аргументы token_cmd
+        shown["tracker"]["token_cmd"] = cfg.tracker.token_cmd[:1]  # только программа: аргументы бывают секретом
+        return _answer(args, shown)
     print(_t("конфиг: {}", cfg.path))
     for r in cfg.repos:
         print(_t("  {}  {}  движок {}{}{}{}", r.name, r.path, r.engine, ' ' + r.model if r.model else '', _t("  лейбл ") + r.label if r.label else '', '' if r.comment else _t("  (без записи в GitHub)")))
@@ -33,7 +61,8 @@ def cmd_doctor(args) -> int:
     try:
         cfg = config.load()
     except (FileNotFoundError, ValueError) as e:
-        print(_t("  нет конфига: {}", e))
+        if not args.json:
+            print(_t("  нет конфига: {}", e))
         cfg = None
     checks = [preflight.tool("git"), preflight.gh_auth()]
     if cfg:
@@ -41,13 +70,16 @@ def cmd_doctor(args) -> int:
         checks += preflight.tracker_checks(cfg)
     else:
         checks += [preflight.Check(_t("движок {}", n), engines.get(n).available(), _t(preflight.INSTALL.get(n, ""))) for n in config.ENGINES]
+    code = 0 if all(c.ok for c in checks) else 1
+    if args.json:
+        return _answer(args, {"config": cfg is not None, "checks": checks}, code)
     for c in checks:
         print(f"  {'ok ' if c.ok else _t('НЕТ')} {c.what}" + ("" if c.ok else f" — {c.hint}"))
-    return 0 if all(c.ok for c in checks) else 1
+    return code
 
 
 def cmd_schedule(args) -> int:
-    cfg = config.load()
+    cfg = _load()
     # установленная команда (pipx), а не «python -m»: из планировщика пакет иначе не найдётся
     exe = shutil.which("pullwarden")
     base = [exe] if exe else [sys.executable, "-m", "pullwarden"]
@@ -56,53 +88,61 @@ def cmd_schedule(args) -> int:
     from .review import state_dir
     if args.action in ("install", "remove") and util.running(state_dir("reports").parent / "run.lock"):
         # переустановка задачи launchd/systemd убила бы идущий по расписанию прогон посреди публикации
-        print(_t("идёт прогон: менять расписание после него, иначе установка его оборвёт (pullwarden "
-                 "watch)"))
-        return 1
+        raise Busy(_t("идёт прогон: менять расписание после него, иначе установка его оборвёт (pullwarden "
+                           "watch)"))
     if args.action == "remove":
-        print(schedule.remove())
-        return 0
+        text = schedule.remove()
+        return _answer(args, {"message": text}) if args.json else print(text) or 0
     if not cfg.schedule.time:
-        print(_t("в конфиге нет [schedule] time"))
-        return 1
+        raise ValueError(_t("в конфиге нет [schedule] time"))
     if args.action == "show":
         p = schedule.plan(run, cfg.schedule.time, cfg.schedule.days, missed=missed)
+        cron = schedule.cron_line(run, cfg.schedule.time, cfg.schedule.days) if p.kind == "cron" else ""
+        if args.json:
+            return _answer(args, {"kind": p.kind, "time": cfg.schedule.time, "days": cfg.schedule.days, "cron": cron,
+                                  "files": {str(f): body for f, body in p.files.items()}, "commands": p.commands})
         print(_t("планировщик: {}", p.kind))
-        if p.kind == "cron":
-            print(schedule.cron_line(run, cfg.schedule.time, cfg.schedule.days))
+        if cron:
+            print(cron)
         for f, body in p.files.items():
             print(f"--- {f}\n{body}")
         for c in p.commands:
             print("$ " + " ".join(c))
         return 0
-    print(schedule.install(run, cfg.schedule.time, cfg.schedule.days, missed))
-    return 0
+    text = schedule.install(run, cfg.schedule.time, cfg.schedule.days, missed)
+    return _answer(args, {"message": text}) if args.json else print(text) or 0
+
+
+def _targets(args) -> list[str]:
+    return list(args.targets) + ([args.prs] if args.prs else [])
 
 
 def cmd_review(args) -> int:
-    from . import review
-    cfg = config.load()
-    repos = [r for r in cfg.repos if not args.repo or r.name == args.repo]
-    if args.repo and not repos:
+    from . import preflight, prs, review
+    cfg = _load()
+    if args.repo and not any(r.name.lower() == args.repo.lower() for r in cfg.repos):
         raise ValueError(_t("репозитория {} нет в конфиге", args.repo))
-    prs = None
-    if args.prs:
-        if len(repos) != 1:
-            raise ValueError(_t("--prs вместе с --repo: в конфиге несколько репозиториев"))
-        prs = {repos[0].name: _numbers(args.prs)}
-    elif not args.all:
-        raise ValueError(_t("укажи --prs 1,2 (конкретные PR) или --all (отбор по новым коммитам, как по расписанию)"))
-    from . import preflight
+    found = None
+    if _targets(args):
+        found = prs.parse(cfg, _targets(args), args.repo or "")
+        repos = [r for r in cfg.repos if r.name in found]
+    elif args.all:
+        repos = [r for r in cfg.repos if not args.repo or r.name.lower() == args.repo.lower()]
+    else:
+        raise ValueError(_t("укажи PR (123, owner/name#123, ссылка) или --all (отбор по новым коммитам, как по расписанию)"))
     preflight.require("review", cfg, repos)
-    return _run("review", args, lambda stamp: review.run(repos, prs, args.dry, stamp))
+    return _run("review", args, lambda stamp: review.run(repos, found, args.dry, stamp, if_new=args.if_new))
 
 
 def _run(kind: str, args, body) -> int:
-    """Прогон под guarded: путь к отчёту, --open, код выхода по исходу (util.EXIT)."""
+    """Прогон под guarded: путь к отчёту (или JSON), --open, код выхода по исходу (util.EXIT)."""
     from . import util
     from .review import state_dir
-    o = util.guarded(kind, state_dir("reports"), body, dry=args.dry)
-    print(_t("отчёт: {}", o.report))
+    o = util.guarded(kind, state_dir("reports"), body, wait=args.wait, dry=args.dry)
+    if args.json:
+        print(json.dumps(util.envelope(o), ensure_ascii=False, indent=1))
+    else:
+        print(_t("отчёт: {}", o.report))
     if args.open and o.report:
         util.open_file(o.report)
     return util.EXIT[o.status]
@@ -123,11 +163,15 @@ def _numbers(text: str) -> list[int]:
 
 
 def cmd_fix(args) -> int:
-    from . import fix
-    from . import preflight
-    cfg = config.load()
-    repo = _one_repo(cfg, args.repo)
-    numbers = _numbers(args.prs)
+    from . import fix, preflight, prs
+    cfg = _load()
+    found = prs.parse(cfg, _targets(args), args.repo or "")
+    if not found:
+        raise ValueError(_t("укажи PR: 123, owner/name#123 или ссылку"))
+    if len(found) > 1:
+        raise ValueError(_t("fix за один вызов — PR одного репозитория"))
+    name, numbers = next(iter(found.items()))
+    repo = next(r for r in cfg.repos if r.name == name)
     preflight.require("fix", cfg, [repo])
     return _run("fix", args, lambda stamp: fix.run(repo, numbers, args.dry, stamp))
 
@@ -135,20 +179,51 @@ def cmd_fix(args) -> int:
 def cmd_morning(args) -> int:
     from datetime import datetime
     from . import missed, morning, preflight
-    cfg = config.load()
+    cfg = _load()
     now = datetime.now()
     if args.missed:
         if not missed.due(cfg, now):
-            return 0
+            return _answer(args, {"missed": "not_due"})
         missed.mark("asked", now)  # до окна: второй вход, пока окно висит, второго вопроса не даст
         if not missed.ask(cfg.schedule.time):
-            print(_t("пропущенный прогон: не сегодня"))
-            return 0
+            if not args.json:
+                print(_t("пропущенный прогон: не сегодня"))
+            return _answer(args, {"missed": "declined"})
         args.open = True
     preflight.require("morning", cfg, cfg.repos)
     if not args.dry:
         missed.mark("ran", now)
     return _run("morning", args, lambda stamp: morning.run(cfg, True if args.weekly else None, args.dry, stamp))
+
+
+def cmd_prs(args) -> int:
+    from . import github, prs
+    cfg = _load()
+    repos = [r for r in cfg.repos if not args.repo or r.name.lower() == args.repo.lower()]
+    if not repos:
+        raise ValueError(_t("репозитория {} нет в конфиге", args.repo))
+    me = cfg.team.me or github.me()
+    rows = [row for r in repos for row in prs.listing(r, me)]
+    if args.json:
+        return _answer(args, {"prs": rows})
+    for x in rows:
+        checked = _t("проверен") if x["reviewed_head"] == x["head"] else _t("ревью {}", x["reviewed_at"][:10]) if x["reviewed_at"] else ""
+        print(f"{x['repo']}#{x['number']:<6} {'draft' if x['draft'] else '':<5} {x['author']:<14} {x['status_label'] or '—':<14} "
+              f"{checked:<18} {x['title']}")
+    return 0
+
+
+def cmd_runs(args) -> int:
+    from . import util
+    from .review import state_dir
+    rows = util.runs(state_dir("reports"), args.limit)
+    if args.json:
+        return _answer(args, {"runs": rows})
+    if not rows:
+        print(_t("прогонов ещё не было"))
+    for x in rows:
+        print(f"{x['id']:<32} {x['status']:<12} {x['report'] or ''}")
+    return 0
 
 
 def _latest(pattern: str):
@@ -186,9 +261,24 @@ def cmd_watch(args) -> int:
 
 def cmd_report(args) -> int:
     from . import util
-    path = _latest("*.md")
+    from .review import state_dir
+    reports = state_dir("reports")
+    if args.id:
+        if not re.fullmatch(r"[\w-]+", args.id):
+            raise ValueError(_t("не id прогона: «{}» (смотри pullwarden runs)", args.id))
+        rid = args.id
+        path = next((p for p in (reports / f"{rid}.md", reports / f"{rid}-crash.md") if p.exists()), None)
+    else:
+        path = _latest("*.md")
+        rid = path.stem.removesuffix("-crash") if path else ""
+    if args.json:
+        saved = reports / f"{rid}.json"
+        if not rid or not saved.exists():
+            raise ValueError(_t("у прогона {} нет JSON-итога", rid or "—"))
+        print(saved.read_text(encoding="utf-8"))
+        return 0
     if not path:
-        print(_t("отчётов ещё нет"))
+        print(_t("отчётов ещё нет") if not args.id else _t("отчёта {} нет", args.id))
         return 1
     print(path)
     util.open_file(path)
@@ -197,7 +287,7 @@ def cmd_report(args) -> int:
 
 def cmd_prompt(args) -> int:
     from . import morning, review
-    cfg = config.load()
+    cfg = _load()
     if args.kind == "summary":
         print(morning.summary_prompt(cfg, _t("(здесь будут результаты ревью)"), True, ""))
         return 0
@@ -205,14 +295,20 @@ def cmd_prompt(args) -> int:
     from . import github
     numbers = _numbers(args.pr) if args.pr else []
     if not numbers:
-        print(_t("укажи --pr N"))
-        return 1
+        raise ValueError(_t("укажи --pr N"))
     found = github.prs_by_number(repo.name, numbers[:1])
     if not found:
-        print(_t("PR #{} в {} не найден", numbers[0], repo.name))
-        return 1
+        raise ValueError(_t("PR #{} в {} не найден", numbers[0], repo.name))
     print(review.prompt(repo, found[0]))
     return 0
+
+
+def _duration(text: str) -> int:
+    """--wait: 90, 90s, 30m, 1h → секунды."""
+    m = re.fullmatch(r"(\d+)([smh]?)", text.strip())
+    if not m:
+        raise argparse.ArgumentTypeError(_t("время: 90s, 30m или 1h, а не «{}»", text))
+    return int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)]
 
 
 def _language() -> None:
@@ -227,8 +323,23 @@ def _language() -> None:
         pass  # об ошибке скажет сама команда
 
 
-def main(argv: list[str] | None = None) -> int:
-    _language()
+ERRORS = [(Busy, 5, "busy"), (BadConfig, 2, "bad_config"), (FileNotFoundError, 2, "bad_config"),
+          (ValueError, 2, "bad_request"), (RuntimeError, 2, "environment")]
+
+
+def _run_flags(p, dry_help: str) -> None:
+    p.add_argument("--dry", action="store_true", help=dry_help)
+    p.add_argument("--open", action="store_true", help=_t("открыть отчёт после прогона"))
+    p.add_argument("--wait", nargs="?", type=_duration, const=None, default=0, metavar=_t("ВРЕМЯ"),
+                   help=_t("идёт другой прогон — ждать его (90s, 30m, 1h; без значения — до 2 часов)"))
+    _json_flag(p)
+
+
+def _json_flag(p) -> None:
+    p.add_argument("--json", action="store_true", help=_t("ответ одним JSON в stdout (для скриптов; docs/cli.md)"))
+
+
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="pullwarden", description=_t("Ревью PR и решение комментариев силами AI-агентов"))
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
@@ -236,41 +347,61 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("config", help=_t("конфиг: init — создать пример, show — показать"))
     c.add_argument("action", choices=["init", "show"])
     c.add_argument("--lang", choices=list(i18n.LANGS), help=_t("язык: меню, сообщения, промпты и комментарии"))
+    _json_flag(c)
     c.set_defaults(func=cmd_config)
     d = sub.add_parser("doctor", help=_t("проверить git, gh и движки"))
+    _json_flag(d)
     d.set_defaults(func=cmd_doctor)
     s = sub.add_parser("schedule", help=_t("расписание ревью в планировщике ОС"))
     s.add_argument("action", choices=["install", "remove", "show"])
+    _json_flag(s)
     s.set_defaults(func=cmd_schedule)
     r = sub.add_parser("review", help=_t("ревью PR"))
+    r.add_argument("targets", nargs="*", metavar="PR", help=_t("123, owner/name#123 или ссылка на PR; можно несколько"))
     r.add_argument("--repo", help=_t("owner/name из конфига; по умолчанию все"))
     r.add_argument("--prs", help=_t("номера PR через запятую: ревьюить ровно их"))
     r.add_argument("--all", action="store_true", help=_t("отбор по новым коммитам с последнего ревью"))
-    r.add_argument("--dry", action="store_true", help=_t("ничего не писать в GitHub, только отчёт"))
-    r.add_argument("--open", action="store_true", help=_t("открыть отчёт после прогона"))
+    r.add_argument("--if-new", action="store_true", help=_t("с адресами PR: пропустить draft, лейблы-исключения и уже "
+                                                            "проверенный head — как при --all"))
+    _run_flags(r, _t("ничего не писать в GitHub, только отчёт"))
     r.set_defaults(func=cmd_review)
     f = sub.add_parser("fix", help=_t("решить комментарии ревью в PR: правки, пуш, ответы в треды"))
+    f.add_argument("targets", nargs="*", metavar="PR", help=_t("123, owner/name#123 или ссылка на PR; один репозиторий"))
     f.add_argument("--repo", help=_t("owner/name из конфига; нужен, если репозиториев несколько"))
-    f.add_argument("--prs", required=True, help=_t("номера PR через запятую"))
-    f.add_argument("--dry", action="store_true", help=_t("ничего не коммитить, не пушить и не публиковать"))
-    f.add_argument("--open", action="store_true", help=_t("открыть отчёт после прогона"))
+    f.add_argument("--prs", help=_t("номера PR через запятую"))
+    _run_flags(f, _t("ничего не коммитить, не пушить и не публиковать"))
     f.set_defaults(func=cmd_fix)
     m = sub.add_parser("morning", help=_t("полный прогон: ревью по отбору, YouTrack, недельные метрики, сводка (так идёт по "
                                           "расписанию)"))
     m.add_argument("--weekly", action="store_true", help=_t("добавить недельные метрики не в weekly_day"))
-    m.add_argument("--dry", action="store_true", help=_t("ничего не писать в GitHub"))
-    m.add_argument("--open", action="store_true", help=_t("открыть отчёт после прогона"))
     m.add_argument("--missed", action="store_true", help=_t("при входе в систему: если прогон по расписанию сегодня "
                                                             "пропущен, один раз спросить, запустить ли его"))
+    _run_flags(m, _t("ничего не писать в GitHub"))
     m.set_defaults(func=cmd_morning)
+    ps = sub.add_parser("prs", help=_t("открытые PR из конфига: автор, статус, проверен ли нынешний head"))
+    ps.add_argument("--repo", help=_t("owner/name из конфига; по умолчанию все"))
+    _json_flag(ps)
+    ps.set_defaults(func=cmd_prs)
+    rs = sub.add_parser("runs", help=_t("прогоны: идёт, готово, частично, упал, прерван"))
+    rs.add_argument("--limit", type=int, default=20, help=_t("сколько последних показать"))
+    _json_flag(rs)
+    rs.set_defaults(func=cmd_runs)
     sub.add_parser("watch", help=_t("смотреть ход последнего прогона")).set_defaults(func=cmd_watch)
-    sub.add_parser("report", help=_t("открыть последний отчёт")).set_defaults(func=cmd_report)
+    rp = sub.add_parser("report", help=_t("открыть отчёт: последний или по id из pullwarden runs"))
+    rp.add_argument("id", nargs="?", default="", help=_t("id прогона; без него — последний"))
+    _json_flag(rp)
+    rp.set_defaults(func=cmd_report)
     pp = sub.add_parser("prompt", help=_t("показать промпт: review — для PR, summary — сводки"))
     pp.add_argument("kind", choices=["review", "summary"])
     pp.add_argument("--repo")
     pp.add_argument("--pr", default="", help=_t("номер PR для review"))
     pp.set_defaults(func=cmd_prompt)
-    args = ap.parse_args(argv)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    _language()
+    args = parser().parse_args(argv)
     if args.cmd in (None, "menu"):
         from . import menu
         try:
@@ -280,18 +411,20 @@ def main(argv: list[str] | None = None) -> int:
         except (FileNotFoundError, ValueError) as e:
             print(_t("ошибка: {}", e), file=sys.stderr)
             return 2
-    from .util import Busy
+    from . import util
+    if getattr(args, "wait", 0) is None:
+        args.wait = util.RUN_TIMEOUT  # --wait без значения: дольше одного прогона ждать незачем
     try:
         return args.func(args)
-    except Busy as e:
-        print(_t("ошибка: {}", e), file=sys.stderr)
-        return 5
-    except (FileNotFoundError, ValueError, RuntimeError) as e:
-        print(_t("ошибка: {}", e), file=sys.stderr)
-        return 2
     except KeyboardInterrupt:  # прогон уже записал отчёт (guarded); трассировка тут не нужна
         print(_t("\nпрервано"), file=sys.stderr)
         return 130
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
+        code, kind = next((c, k) for t, c, k in ERRORS if isinstance(e, t))
+        print(_t("ошибка: {}", e), file=sys.stderr)
+        if getattr(args, "json", False):
+            print(json.dumps(util.answer(args.cmd, None, code, {"code": kind, "message": str(e)}), ensure_ascii=False, indent=1))
+        return code
 
 
 if __name__ == "__main__":

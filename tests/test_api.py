@@ -2,7 +2,10 @@
 import os
 
 os.environ["PULLWARDEN_NO_NOTIFY"] = "1"
+import contextlib
+import io
 import json
+import subprocess
 import sys
 import tempfile
 import threading
@@ -11,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pullwarden import cli, config, preflight, results, review, util  # noqa: E402
+from pullwarden import cli, config, preflight, prs, results, review, util  # noqa: E402
 
 
 class Env(unittest.TestCase):
@@ -85,6 +88,83 @@ class ExitCodeTest(Env):
         review.run = lambda repos, prs, dry, stamp="", **k: results.ReviewRun(
             [results.Review("o/r", 1, status="failed")], report=self.reports / "r.md")
         self.assertEqual(cli.main(["review", "--prs", "1"]), 1)
+
+
+class AddressTest(unittest.TestCase):
+    def cfg(self, *names):
+        d = tempfile.mkdtemp()
+        p = Path(d) / "config.toml"
+        p.write_text("".join(f'[[repo]]\nname = "{n}"\npath = "{d}"\n\n' for n in names), encoding="utf-8")
+        return config.load(p)
+
+    def test_forms(self):
+        one = self.cfg("o/r")
+        self.assertEqual(prs.parse(one, ["12", "#13,14", "12"]), {"o/r": [12, 13, 14]})  # дубли убраны
+        two = self.cfg("o/r", "Org/App")
+        self.assertEqual(prs.parse(two, ["org/app#5", "https://github.com/o/r/pull/7/files", "o/r#7"]),
+                         {"Org/App": [5], "o/r": [7]})  # регистр имени — как в конфиге
+        self.assertEqual(prs.parse(two, ["3"], repo="o/r"), {"o/r": [3]})
+
+    def test_rejects(self):
+        two = self.cfg("o/r", "o/s")
+        for bad, repo in ((["5"], ""), (["x/y#5"], ""), (["abc"], ""), (["https://gitlab.com/o/r/pull/1"], ""), (["1"], "x/y")):
+            with self.assertRaises(ValueError, msg=bad):
+                prs.parse(two, bad, repo)
+
+
+class JsonTest(Env):
+    def call(self, *argv) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(list(argv))
+        return code, out.getvalue()
+
+    def test_run_prints_only_json(self):
+        review.run = lambda repos, found, dry, stamp="", if_new=False: results.ReviewRun(
+            [results.Review("o/r", 1, verdict="block")], report=self.reports / "r.md")
+        code, out = self.call("review", "o/r#1", "--json")
+        d = json.loads(out)  # весь stdout — один JSON
+        self.assertEqual((code, d["exit_code"], d["command"]), (0, 0, "review"))
+        self.assertEqual(d["result"]["reviews"][0]["verdict"], "block")  # ❌ — успешное ревью, не сбой
+        self.assertEqual(self.call("report", d["run"]["id"], "--json")[1].strip(), (self.reports / f"{d['run']['id']}.json").read_text().strip())
+        code, out = self.call("runs", "--json")
+        self.assertEqual([(x["id"], x["status"], x["exit_code"]) for x in json.loads(out)["result"]["runs"]],
+                         [(d["run"]["id"], "done", 0)])
+
+    def test_errors_as_json(self):
+        code, out = self.call("review", "nope", "--json")
+        self.assertEqual((code, json.loads(out)["error"]["code"]), (2, "bad_request"))
+        os.environ["PULLWARDEN_CONFIG"] = str(Path(self.tmp) / "missing.toml")
+        code, out = self.call("prs", "--json")
+        self.assertEqual((code, json.loads(out)["error"]["code"]), (2, "bad_config"))
+        code, out = self.call("report", "../etc", "--json")
+        self.assertEqual((code, json.loads(out)["error"]["code"]), (2, "bad_request"))
+
+    def test_config_show_hides_token_arguments(self):
+        p = Path(os.environ["PULLWARDEN_CONFIG"])
+        p.write_text(p.read_text() + '\n[tracker]\nkind = "youtrack"\nurl = "https://x/mcp"\ntoken_cmd = ["pass", "show", "secret-id"]\n')
+        code, out = self.call("config", "show", "--json")
+        self.assertEqual(code, 0)
+        self.assertNotIn("secret-id", out)
+        self.assertEqual(json.loads(out)["result"]["tracker"]["token_cmd"], ["pass"])
+
+
+class WaitTest(Env):
+    def test_waits_for_lock_of_another_process(self):
+        review.run = lambda repos, found, dry, stamp="", if_new=False: results.ReviewRun(report=self.reports / "r.md")
+        holder = subprocess.Popen([sys.executable, "-c", (
+            "import sys, time; sys.path.insert(0, sys.argv[1]); from pullwarden import util; from pathlib import Path\n"
+            "l = util.RunLock(Path(sys.argv[2])); assert l.acquire(); print('locked', flush=True); time.sleep(1.5)"),
+            str(Path(__file__).resolve().parents[1] / "src"), str(self.reports.parent / "run.lock")], stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "locked")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(cli.main(["review", "1"]), 5)
+                self.assertEqual(cli.main(["review", "1", "--wait", "30s"]), 0)
+            self.assertEqual(holder.wait(10), 0)  # дождались конца того прогона, а не отобрали замок
+        finally:
+            holder.kill()
+            holder.stdout.close()
 
 
 if __name__ == "__main__":

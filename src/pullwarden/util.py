@@ -170,13 +170,42 @@ def write_outcome(reports: Path, o: RunOutcome, payload: dict) -> None:
     os.replace(tmp, path)
 
 
+def answer(command: str, result=None, exit_code: int = 0, error: dict | None = None, run: dict | None = None,
+           report: Path | None = None) -> dict:
+    """Ответ любой команды с --json: одна обёртка на всё (docs/cli.md, «JSON»)."""
+    from .results import SCHEMA, to_dict
+    return {"schema": SCHEMA, "command": command, "ok": exit_code == 0, "exit_code": exit_code, "run": run,
+            "result": to_dict(result) if result is not None and not isinstance(result, Path) else None,
+            "error": error, "report": str(report) if report else None}
+
+
 def envelope(o: RunOutcome) -> dict:
     """Ответ команды прогона: один и тот же в stdout (--json) и в reports/<id>.json."""
-    from .results import SCHEMA, to_dict
-    return {"schema": SCHEMA, "command": o.kind, "ok": o.status == "done", "exit_code": EXIT[o.status],
-            "run": {"id": o.id, "status": o.status, "started_at": o.started_at, "finished_at": o.finished_at, "dry": o.dry},
-            "result": to_dict(o.result) if o.result is not None and not isinstance(o.result, Path) else None,
-            "error": o.error, "report": str(o.report) if o.report else None}
+    return answer(o.kind, o.result, EXIT[o.status], o.error, report=o.report,
+                  run={"id": o.id, "status": o.status, "started_at": o.started_at, "finished_at": o.finished_at, "dry": o.dry})
+
+
+def runs(reports: Path, limit: int = 20) -> list[dict]:
+    """Прогоны, новые первыми. У каждого есть *.progress.log; итог — из <id>.json. Без JSON (прогон идёт, оборван
+    силой или был до появления JSON): running — если это последний лог, замок занят и конца нет; иначе по маркеру конца."""
+    import json
+    logs = sorted(reports.glob("*.progress.log"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(limit, 0)]
+    live = running(reports.parent / "run.lock")
+    out = []
+    for i, log in enumerate(logs):
+        rid = log.name.removesuffix(".progress.log")
+        try:
+            d = json.loads((reports / f"{rid}.json").read_text(encoding="utf-8"))
+            out.append({**d["run"], "kind": d["command"], "exit_code": d["exit_code"], "report": d["report"]})
+            continue
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        ended = log.read_text(encoding="utf-8").endswith("== END ==\n")
+        status = "running" if i == 0 and live and not ended else ("unknown" if ended else "interrupted")
+        report = next((str(p) for p in (reports / f"{rid}.md", reports / f"{rid}-crash.md") if p.exists()), None)
+        out.append({"id": rid, "status": status, "started_at": None, "finished_at": None, "dry": None,
+                    "kind": rid.split("-")[0], "exit_code": None, "report": report})
+    return out
 
 
 def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) -> RunOutcome:

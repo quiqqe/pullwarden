@@ -183,7 +183,7 @@ class FirstRunTest(unittest.TestCase):
 
     def test_cli_help_follows_language(self):
         d = tempfile.mkdtemp()
-        for code, word in (("en", "open the latest report"), ("ru", "открыть последний отчёт")):
+        for code, word in (("en", "open a report"), ("ru", "открыть отчёт")):
             p = Path(d, f"{code}.toml")
             p.write_text(f'[ui]\nlanguage = "{code}"\n')
             out = subprocess.run([sys.executable, "-m", "pullwarden", "--help"], capture_output=True, text=True, encoding="utf-8",
