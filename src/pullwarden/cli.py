@@ -84,25 +84,28 @@ def cmd_review(args) -> int:
     cfg = config.load()
     repos = [r for r in cfg.repos if not args.repo or r.name == args.repo]
     if args.repo and not repos:
-        print(_t("репозитория {} нет в конфиге", args.repo))
-        return 1
+        raise ValueError(_t("репозитория {} нет в конфиге", args.repo))
     prs = None
     if args.prs:
         if len(repos) != 1:
-            print(_t("--prs вместе с --repo: в конфиге несколько репозиториев"))
-            return 1
-        prs = {repos[0].name: [int(x.strip().lstrip("#")) for x in args.prs.split(",") if x.strip()]}
+            raise ValueError(_t("--prs вместе с --repo: в конфиге несколько репозиториев"))
+        prs = {repos[0].name: _numbers(args.prs)}
     elif not args.all:
-        print(_t("укажи --prs 1,2 (конкретные PR) или --all (отбор по новым коммитам, как по расписанию)"))
-        return 1
+        raise ValueError(_t("укажи --prs 1,2 (конкретные PR) или --all (отбор по новым коммитам, как по расписанию)"))
     from . import preflight
     preflight.require("review", cfg, repos)
+    return _run("review", args, lambda stamp: review.run(repos, prs, args.dry, stamp))
+
+
+def _run(kind: str, args, body) -> int:
+    """Прогон под guarded: путь к отчёту, --open, код выхода по исходу (util.EXIT)."""
     from . import util
-    report = util.guarded("review", review.state_dir("reports"), lambda stamp: review.run(repos, prs, args.dry, stamp))
-    print(_t("отчёт: {}", report))
-    if args.open:
-        util.open_file(report)
-    return 0
+    from .review import state_dir
+    o = util.guarded(kind, state_dir("reports"), body, dry=args.dry)
+    print(_t("отчёт: {}", o.report))
+    if args.open and o.report:
+        util.open_file(o.report)
+    return util.EXIT[o.status]
 
 
 def _one_repo(cfg, name):
@@ -124,19 +127,14 @@ def cmd_fix(args) -> int:
     from . import preflight
     cfg = config.load()
     repo = _one_repo(cfg, args.repo)
+    numbers = _numbers(args.prs)
     preflight.require("fix", cfg, [repo])
-    from . import util
-    from .review import state_dir
-    report = util.guarded("fix", state_dir("reports"), lambda stamp: fix.run(repo, _numbers(args.prs), args.dry, stamp))
-    print(_t("отчёт: {}", report))
-    if args.open:
-        util.open_file(report)
-    return 0
+    return _run("fix", args, lambda stamp: fix.run(repo, numbers, args.dry, stamp))
 
 
 def cmd_morning(args) -> int:
     from datetime import datetime
-    from . import missed, morning, preflight, util
+    from . import missed, morning, preflight
     cfg = config.load()
     now = datetime.now()
     if args.missed:
@@ -150,12 +148,7 @@ def cmd_morning(args) -> int:
     preflight.require("morning", cfg, cfg.repos)
     if not args.dry:
         missed.mark("ran", now)
-    from .review import state_dir
-    report = util.guarded("morning", state_dir("reports"), lambda stamp: morning.run(cfg, True if args.weekly else None, args.dry, stamp))
-    print(_t("отчёт: {}", report))
-    if args.open:
-        util.open_file(report)
-    return 0
+    return _run("morning", args, lambda stamp: morning.run(cfg, True if args.weekly else None, args.dry, stamp))
 
 
 def _latest(pattern: str):
@@ -287,8 +280,12 @@ def main(argv: list[str] | None = None) -> int:
         except (FileNotFoundError, ValueError) as e:
             print(_t("ошибка: {}", e), file=sys.stderr)
             return 2
+    from .util import Busy
     try:
         return args.func(args)
+    except Busy as e:
+        print(_t("ошибка: {}", e), file=sys.stderr)
+        return 5
     except (FileNotFoundError, ValueError, RuntimeError) as e:
         print(_t("ошибка: {}", e), file=sys.stderr)
         return 2

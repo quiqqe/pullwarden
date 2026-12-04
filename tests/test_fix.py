@@ -192,7 +192,7 @@ class FixTest(unittest.TestCase):
         os.environ.update(env)
         self.engine = FakeEngine(mode)
         engines.get = lambda name: self.engine
-        report = fix.run(repo or self.repo, list(numbers), dry).read_text(encoding="utf-8")
+        report = fix.run(repo or self.repo, list(numbers), dry).report.read_text(encoding="utf-8")
         with open(self.log) as f:
             calls = [json.loads(l) for l in f if l.strip()]
         for k, v in saved.items():  # вернуть как было, а не удалить: HEAD_SHA задан ещё в setUp

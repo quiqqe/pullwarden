@@ -12,6 +12,7 @@ from .config import Config
 from .engines import Mcp, Mode, Policy
 from . import i18n
 from .i18n import _t
+from .results import MorningRun
 
 YOUTRACK_READ = ["search_issues", "get_issue", "get_issue_comments", "get_project", "find_user", "get_current_user"]
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -65,13 +66,14 @@ def summary_prompt(cfg: Config, review_text: str, weekly: bool, tracker_note: st
     return "\n\n".join(parts)
 
 
-def run(cfg: Config, weekly: bool | None, dry: bool, stamp: str = "") -> Path:
+def run(cfg: Config, weekly: bool | None, dry: bool, stamp: str = "") -> MorningRun:
     stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M%S")
     reports = review.state_dir("reports")
     reports.mkdir(parents=True, exist_ok=True)
     weekly = weekly if weekly is not None else DAYS[datetime.now().weekday()] == cfg.schedule.weekly_day
     util.progress(_t("полный прогон: {} репозиториев, недельные метрики: {}", len(cfg.repos), _t("да") if weekly else _t("нет")))
-    review_report = review.run(cfg.repos, None, dry, stamp=stamp)
+    reviewed = review.run(cfg.repos, None, dry, stamp=stamp)
+    review_report = reviewed.report
     review_text = review_report.read_text(encoding="utf-8")
     token_file, note = tracker_token(cfg)
     util.progress(_t("трекер: ") + (note or _t("токен получен")))
@@ -89,6 +91,7 @@ def run(cfg: Config, weekly: bool | None, dry: bool, stamp: str = "") -> Path:
     elif token_file:
         mcp = [m for m in mcp if m.name != t.name] + [Mcp(t.name, tools, url=t.url, token_file=token_file)]
     report = reports / f"morning-{stamp}.md"
+    result = MorningRun(reviewed, weekly=weekly, report=report)
     failed = ""
     try:
         util.progress(_t("сводка: движок {}", repo.engine))
@@ -118,6 +121,7 @@ def run(cfg: Config, weekly: bool | None, dry: bool, stamp: str = "") -> Path:
             os.unlink(token_file)
     report.write_text(_t("{}\n\n## 7. Журнал ревью\n\nСводка: ${:.2f}. Полный отчёт ревью: `{}`\n\n", body, cost, review_report)
                       + review_text.split("\n", 1)[1] + "\n", encoding="utf-8")
+    result.summary, result.summary_error, result.summary_cost_usd = body, failed, cost
     if failed:
-        raise util.Failed(report, failed)
-    return report
+        raise util.Failed(report, failed, result)
+    return result

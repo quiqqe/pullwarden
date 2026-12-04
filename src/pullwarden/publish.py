@@ -17,9 +17,12 @@ from .config import Repo
 from .i18n import _t
 
 
+STATUS = {"ok": "OK", "error": "ОШИБКА", "rejected": "ОТКЛОНЕНО", "skipped": "ПРОПУЩЕН"}  # код журнала → текст отчёта
+
+
 @dataclass
 class Outcome:
-    ops: list[tuple[str, str, str]] = field(default_factory=list)   # (операция, статус, результат)
+    ops: list[tuple[str, str, str]] = field(default_factory=list)   # (операция, код из STATUS, результат)
     unposted: list[tuple[str, str]] = field(default_factory=list)   # (что, текст) — не ушло, лежит в отчёте
     # то же в виде, пригодном для ручной отправки: общий комментарий и комментарии на строках с commit_id
     held_comment: str = ""
@@ -36,23 +39,23 @@ def _body(text: str, marker: str) -> str:
 
 def publish(repo: Repo, pr: int, parsed: Parsed, out: Outcome, dry: bool) -> None:
     for b in parsed.broken:
-        out.op(_t("блок {}", b), _t("ОШИБКА"), _t("без парного маркера или с неверным заголовком, не опубликован"))
+        out.op(_t("блок {}", b), "error", _t("без парного маркера или с неверным заголовком, не опубликован"))
     comment_ok = True
     for n, text in parsed.comments.items():
         if n != pr:
-            out.op(_t("комментарий в чужой PR #{}", n), _t("ОТКЛОНЕНО"), _t("ревью шло по #{}", pr))
+            out.op(_t("комментарий в чужой PR #{}", n), "rejected", _t("ревью шло по #{}", pr))
             continue
         if dry or not repo.comment:
-            out.op(_t("комментарий #{}", n), _t("ПРОПУЩЕН"), _t("запись в GitHub выключена"))
+            out.op(_t("комментарий #{}", n), "skipped", _t("запись в GitHub выключена"))
             out.unposted.append((_t("комментарий #{}", n), text))
             out.held_comment = text
             continue
         try:
             url = github.post_json(f"repos/{repo.name}/issues/{n}/comments", {"body": _body(text, repo.marker)})
-            out.op(_t("комментарий #{}", n), "OK", url)
+            out.op(_t("комментарий #{}", n), "ok", url)
         except github.GhError as e:
             comment_ok = False
-            out.op(_t("комментарий #{}", n), _t("ОШИБКА"), str(e))
+            out.op(_t("комментарий #{}", n), "error", str(e))
             out.unposted.append((_t("комментарий #{}", n), text))
             out.held_comment = text
     _inline(repo, pr, parsed, out, dry, comment_ok)
@@ -68,7 +71,7 @@ def _inline(repo: Repo, pr: int, parsed: Parsed, out: Outcome, dry: bool, commen
     out.held_sha = items[0].sha
     out.held_lines = [_line(repo, i) for i in items]
     if dry or not repo.comment:
-        out.op(_t("строки #{} ({})", pr, len(items)), _t("ПРОПУЩЕН"), _t("запись в GitHub выключена"))
+        out.op(_t("строки #{} ({})", pr, len(items)), "skipped", _t("запись в GitHub выключена"))
         out.unposted += held
         try:  # готовая команда отправки — только со строками дифа: с другими GitHub отклонил бы её целиком
             out.held_lines = [_line(repo, i) for i in _split(github.diff_lines(repo.name, pr), items)[0]]
@@ -76,19 +79,19 @@ def _inline(repo: Repo, pr: int, parsed: Parsed, out: Outcome, dry: bool, commen
             pass
         return
     if not comment_ok:
-        out.op(_t("строки #{} ({})", pr, len(items)), _t("ПРОПУЩЕН"), _t("общий комментарий не опубликован"))
+        out.op(_t("строки #{} ({})", pr, len(items)), "skipped", _t("общий комментарий не опубликован"))
         out.unposted += held
         return
     try:
         files, sha = github.diff_lines(repo.name, pr), github.head(repo.name, pr)
     except github.GhError as e:
-        out.op(_t("строки #{}", pr), _t("ОШИБКА"), _t("не прочитал диф или head: {}", e))
+        out.op(_t("строки #{}", pr), "error", _t("не прочитал диф или head: {}", e))
         out.unposted += held
         return
     stale = _stale(repo, items, sha)
     held_stale = [d for i, d in zip(items, out.held_lines) if i in stale]
     if stale:
-        out.op(_t("строки #{} ({})", pr, len(stale)), _t("ОШИБКА"), _t("head сменился за прогон ({} → {}), эти файлы с тех пор изменились или историю ветки "
+        out.op(_t("строки #{} ({})", pr, len(stale)), "error", _t("head сменился за прогон ({} → {}), эти файлы с тех пор изменились или историю ветки "
                                                                         "переписали", stale[0].sha[:10], sha[:10]))
         out.unposted += [(f"{i.path}:{i.start}", i.body) for i in stale]
         out.held_lines = held_stale
@@ -121,16 +124,16 @@ def _review(repo: Repo, pr: int, sha: str, items: list, out: Outcome, held_stale
     payload = {"commit_id": sha, "event": "COMMENT", "comments": comments,
                "body": _t("{}\n**🛡️ Pullwarden** · комментариев к строкам: {}. Вердикт — в общем комментарии.", repo.marker, len(comments))}
     try:
-        out.op(_t("строки #{} ({})", pr, len(comments)), "OK", github.post_json(f"repos/{repo.name}/pulls/{pr}/reviews", payload))
+        out.op(_t("строки #{} ({})", pr, len(comments)), "ok", github.post_json(f"repos/{repo.name}/pulls/{pr}/reviews", payload))
         out.held_lines = held_stale
         return
     except github.GhError as e:
         if "HTTP 422" not in str(e):
-            out.op(_t("строки #{} ({})", pr, len(comments)), _t("ОШИБКА"), _t("{}; review мог создаться — проверь PR, по одному не шлём", e))
+            out.op(_t("строки #{} ({})", pr, len(comments)), "error", _t("{}; review мог создаться — проверь PR, по одному не шлём", e))
             out.unposted += [(f"{c['path']}:{c['line']}", c["body"]) for c in comments]
             out.held_lines = held_stale + comments
             return
-        out.op(_t("строки #{} ({})", pr, len(comments)), _t("ОШИБКА"), _t("{}; шлю по одному", e))
+        out.op(_t("строки #{} ({})", pr, len(comments)), "error", _t("{}; шлю по одному", e))
     out.held_lines = held_stale
     for i in items:
         _outside(repo, pr, sha, i, True, out)
@@ -154,13 +157,13 @@ def _outside(repo: Repo, pr: int, sha: str, i, in_pr: bool, out: Outcome) -> Non
     tries.append((_t("комментарий"), f"issues/{pr}/comments", {"body": ref}))
     for kind, path, payload in tries:
         try:
-            out.op(f"{kind} {where}", "OK", github.post_json(f"repos/{repo.name}/{path}", payload))
+            out.op(f"{kind} {where}", "ok", github.post_json(f"repos/{repo.name}/{path}", payload))
             return
         except github.GhError as e:
             error = str(e)
             if "HTTP 422" not in error:
                 break
-    out.op(f"{kind} {where}", _t("ОШИБКА"), error)
+    out.op(f"{kind} {where}", "error", error)
     out.unposted.append((where, i.body))
 
 
@@ -168,16 +171,16 @@ def _notes(repo: Repo, pr: int, parsed: Parsed, out: Outcome, dry: bool, comment
     for n, text in parsed.notes:
         what = _t("замечание #{}: {}", n, text.splitlines()[0].lstrip('# ')[:60]) if text else _t("замечание #{}", n)
         if n != pr:
-            out.op(what, _t("ОТКЛОНЕНО"), _t("ревью шло по #{}", pr))
+            out.op(what, "rejected", _t("ревью шло по #{}", pr))
             continue
         if dry or not repo.comment or not comment_ok:
-            out.op(what, _t("ПРОПУЩЕН"), _t("запись в GitHub выключена") if comment_ok else _t("общий комментарий не опубликован"))
+            out.op(what, "skipped", _t("запись в GitHub выключена") if comment_ok else _t("общий комментарий не опубликован"))
             out.unposted.append((what, text))
             continue
         try:
-            out.op(what, "OK", github.post_json(f"repos/{repo.name}/issues/{n}/comments", {"body": _body(text, repo.marker) + "\n"}))
+            out.op(what, "ok", github.post_json(f"repos/{repo.name}/issues/{n}/comments", {"body": _body(text, repo.marker) + "\n"}))
         except github.GhError as e:
-            out.op(what, _t("ОШИБКА"), str(e))
+            out.op(what, "error", str(e))
             out.unposted.append((what, text))
 
 
@@ -199,10 +202,10 @@ def _label(repo: Repo, pr: int, parsed: Parsed, out: Outcome, dry: bool) -> None
         return
     allowed = {x for x in (repo.labels_on_blockers, repo.labels_on_merge_ok) if x}
     if target not in allowed:
-        out.op(_t("лейбл #{} «{}»", pr, target), _t("ОТКЛОНЕНО"), _t("не из labels_on_blockers/labels_on_merge_ok"))
+        out.op(_t("лейбл #{} «{}»", pr, target), "rejected", _t("не из labels_on_blockers/labels_on_merge_ok"))
         return
     if dry or not repo.comment:
-        out.op(_t("лейбл #{} «{}»", pr, target), _t("ПРОПУЩЕН"), _t("запись в GitHub выключена"))
+        out.op(_t("лейбл #{} «{}»", pr, target), "skipped", _t("запись в GitHub выключена"))
         return
     try:
         current = github.labels(repo.name, pr)
@@ -213,6 +216,6 @@ def _label(repo: Repo, pr: int, parsed: Parsed, out: Outcome, dry: bool) -> None
         for r in remove:
             args += ["--remove-label", r]
         github.gh(*args)
-        out.op(_t("лейбл #{} +«{}»", pr, target) + "".join(f" −«{r}»" for r in remove), "OK")
+        out.op(_t("лейбл #{} +«{}»", pr, target) + "".join(f" −«{r}»" for r in remove), "ok")
     except github.GhError as e:
-        out.op(_t("лейбл #{} «{}»", pr, target), _t("ОШИБКА"), str(e))
+        out.op(_t("лейбл #{} «{}»", pr, target), "error", str(e))

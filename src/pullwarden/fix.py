@@ -26,6 +26,7 @@ from .engines import Mode, Policy
 from .review import state_dir
 from . import i18n
 from .i18n import _t
+from .results import Fix, FixRun, Thread
 
 PARALLEL = 3
 SIGN = "**🛡️ Pullwarden ·"  # начало нашего ответа на любом языке
@@ -249,23 +250,27 @@ def review_decisions(ctx, known, decisions, touched) -> set[str]:
     return resolve
 
 
-def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
-    """Заполняет res["lines"] по ходу: при падении на середине в отчёте остаётся то, что уже сделано."""
+def process(res: Fix, repo: Repo, n: int, dry: bool, stamp: str) -> None:
+    """Заполняет res по ходу: при падении на середине в отчёте и в данных остаётся то, что уже сделано."""
     # comment = false — «ничего не писать в GitHub»: ни пуша, ни ответов; иначе код ушёл бы, а треды остались без ответа
     dry = dry or not repo.comment
     owner, name = repo.name.split("/")
-    out = res["lines"]
+    out = res._lines
     pr = github.graphql(THREADS, owner=owner, name=name, n=n)["repository"]["pullRequest"]
     out[0] = f"## {repo.name}#{n}: {pr['title']}"
+    res.title = pr["title"]
     if pr["state"] != "OPEN" or pr["isCrossRepository"]:
+        res.status, res.reason = "skipped", "closed_or_fork"
         out.append(_t("Пропущен: PR закрыт или из форка, пушить некуда."))
         return
     threads = open_threads(pr, repo.marker)
     if not threads:
+        res.status = "nothing"
         out.append(_t("Нерешённых тредов без ответа агента нет."))
         return
     wt = str(wt_root(repo) / str(n))
     if os.path.exists(wt):
+        res.status, res.reason = "skipped", "worktree_left"
         out.append(_t("Пропущен: остался worktree прошлого запуска `{}` (там может быть коммит после "
                       "отклонённого пуша). Посмотри `git -C {} log -1` и удали: `git -C {} worktree remove "
                       "--force {}`.", wt, wt, repo.path, wt))
@@ -280,20 +285,24 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
         head = wgit(ctx, "rev-parse", "HEAD", check=True).stdout.strip()
         links = symlinks_outside(ctx)
         if links:
+            res.status, res.reason = "skipped", "symlinks"
             out.append(_t("Пропущен: в ветке симлинки за пределы worktree: ") + ", ".join(f"`{x}`" for x in links[:10]))
             return
         if head != pr["headRefOid"]:
+            res.status, res.reason = "skipped", "head_changed"
             out.append(_t("Пропущен: ветку обновили во время запуска ({} → {}), перезапусти.", pr['headRefOid'][:10], head[:10]))
             return
         raw = reports / f"{stamp}-{name}-{n}.fix.jsonl"
+        res.raw = str(raw)
         r = engines.get(repo.engine).run(prompt(pr, threads, wt, repo), Policy(Mode.FIX, wt), model=repo.model, raw_path=str(raw))
-        res["cost"] = r.cost
+        res.cost_usd = r.cost
         known = {t["id"]: t for t in threads}
         rejected, moved = False, set()
         if not dry:
             now_pr = github.graphql(STATE, owner=owner, name=name, n=n)["repository"]["pullRequest"]
             if now_pr["state"] != "OPEN":
                 rejected = True
+                res.status, res.reason = "rejected", "pr_closed"
                 out.append(_t("**PR закрыт за время работы** ({}): ничего не запушено и не опубликовано. Диф: `{}`.", now_pr['state'], diff_path))
             elif now_pr["headRefOid"] != head:
                 new = follow(ctx, repo, pr["headRefName"], ref, head)
@@ -302,6 +311,7 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
                     head, moved = new
                 else:
                     rejected = True
+                    res.status, res.reason = "rejected", "branch_moved"
                     out.append(_t("**Ветку обновили за время работы** (head {}), и правки на новую версию не переносятся: ничего не запушено "
                                   "и не опубликовано. Диф: `{}`.", now_pr['headRefOid'][:10], diff_path))
         decisions = {k: v for k, v in blocks.parse(r.text).threads.items() if k in known}
@@ -312,6 +322,8 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
             wgit(ctx, "diff", *DIFF, "--no-index", "--", "/dev/null", f).stdout for f, new in changed if new)
         if diff:
             diff_path.write_text(diff, encoding="utf-8")
+            res.diff = str(diff_path)
+        res.missing = [t["id"] for t in missing]
         resolve = review_decisions(ctx, known, decisions, touched)
         fixed = [k for k, (st, _) in decisions.items() if st == "fixed"]
         thread_files = set().union(*(files_of(known[k], decisions[k][1], touched) for k in fixed))
@@ -330,15 +342,19 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
                 v, failures = run_checks(ctx, head, changed, repo.checks)
                 violations += v
         problems = violations + failures
+        res.problems = problems
+        if problems:
+            res.status = "checks_failed"
         sha = ""
         if diff and fixed and not problems and not dry and not rejected:
             wgit(ctx, "add", "-A", check=True)
             body = "\n".join(f"- {label(known[k])} — {first_line(decisions[k][1])}" for k in fixed)
             wgit(ctx, "commit", "-q", "-F", "-", check=True, inp=_t("Pullwarden: правки по комментариям ревью\n\n{}\n\n{}\n", body, CO_AUTHOR))
-            sha = wgit(ctx, "rev-parse", "HEAD", check=True).stdout.strip()
+            sha = res.commit = wgit(ctx, "rev-parse", "HEAD", check=True).stdout.strip()
             pushed = wgit(ctx, "push", "-q", f"https://github.com/{repo.name}.git", f"HEAD:refs/heads/{pr['headRefName']}")
             rejected = keep = pushed.returncode != 0
             if rejected:
+                res.status, res.reason = "rejected", "push_rejected"
                 out.append(_t("**Пуш отклонён**, ответы не опубликованы: {}", (pushed.stderr or pushed.stdout).strip()[:300]))
                 out.append(_t("Коммит {} остался в `{}`.", sha[:10], wt))
             else:
@@ -354,32 +370,41 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
             t = known[k]
             text = reply_text(st, txt, sha if st == "fixed" and files_of(t, txt, touched) & touched else "")
             word = st
+            th = Thread(k, label(t), st, text, t["path"] or "", t["line"] or 0)
+            res.threads.append(th)
             if dry:
                 word += _t(" (запись выключена)")
+                th.note = "dry"
             elif rejected:
                 word += _t(" (не опубликован)")
+                th.note = "rejected"
             elif t["path"] in moved:
                 word += _t(" (не опубликован: файл изменился за время работы, перезапусти)")
+                th.note = "file_moved"
             elif problems:
                 word += _t(" (не опубликован: проверки)")
+                th.note = "checks_failed"
             else:
                 try:
                     if t["note"]:
                         url = github.post_json(f"repos/{repo.name}/issues/{n}/comments", {"body": f"{text}\n\n{t['note']}\n"})
                     else:
                         url = github.graphql(REPLY, t=k, b=text)["addPullRequestReviewThreadReply"]["comment"]["url"]
+                    th.published, th.reply_url = True, url
                     word += _t(" [ответ]({})", url)
                     if k in resolve:
                         github.graphql(HIDE, c=k) if t["note"] else github.graphql(RESOLVE, t=k)
+                        th.resolved = True
                         word += ", resolved"
                 except Exception as e:
+                    th.error = str(e)[:300]
                     word += _t(" **ошибка публикации:** {}", str(e)[:150])
             out.append(f"| `{label(t)}` | {word} | {text.replace(chr(10), ' ').replace('|', '/')} |")
         for t in missing:
             out.append(_t("| `{}` | модель не дала решения | — |", label(t)))
         if diff:
             out += ["", _t("<details><summary>Диф</summary>"), "", "```diff", diff.rstrip(), "```", "</details>"]
-        out.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res['cost'], raw))
+        out.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res.cost_usd, raw))
     finally:
         if not keep:
             if not diff_path.exists():
@@ -390,34 +415,36 @@ def process(res: dict, repo: Repo, n: int, dry: bool, stamp: str) -> None:
             remove(repo, wt, ref)
 
 
-def run(repo: Repo, numbers: list[int], dry: bool, stamp: str = "") -> Path:
+def run(repo: Repo, numbers: list[int], dry: bool, stamp: str = "") -> FixRun:
     os.environ["GIT_TERMINAL_PROMPT"] = "0"  # без кредов git не ждёт логин из трёх потоков
     numbers = list(dict.fromkeys(numbers))
     stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M%S")
     root = wt_root(repo)
     root.mkdir(parents=True, exist_ok=True)
-    results = [{"n": n, "lines": [f"## {repo.name}#{n}"], "cost": 0.0} for n in numbers]
+    result = FixRun([Fix(repo.name, n, _lines=[f"## {repo.name}#{n}"]) for n in numbers], state_dir("reports") / f"fix-{stamp}.md")
 
-    def safe(res):
-        with PrLock(root / f"{res['n']}.lock") as lk:
+    def safe(res: Fix):
+        with PrLock(root / f"{res.number}.lock") as lk:
             if lk is None:
-                res["lines"].append(_t("Пропущен: этот PR сейчас обрабатывает другой запуск."))
+                res.status, res.reason = "skipped", "busy"
+                res._lines.append(_t("Пропущен: этот PR сейчас обрабатывает другой запуск."))
                 return
             try:
-                process(res, repo, res["n"], dry, stamp)
+                process(res, repo, res.number, dry, stamp)
             except Exception as e:
-                res["lines"].append(_t("**Упал:** {}", e))
+                res.status, res.error = "failed", str(e)[:500]
+                res._lines.append(_t("**Упал:** {}", e))
 
-    report = state_dir("reports") / f"fix-{stamp}.md"
     try:
         with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
-            list(ex.map(safe, results))
+            list(ex.map(safe, result.fixes))
     finally:
         # и при Ctrl+C: пуш и часть ответов уже могли пройти, отчёт о них нужен
-        for r in results:
-            if len(r["lines"]) == 1:
-                r["lines"].append(_t("Не обработан: запуск прерван."))
-        report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(_t("# Решение комментариев {}{}\n\nСтоимость: ${:.2f}\n\n", stamp, _t(" (сухой режим)") if dry else '', sum(r['cost'] for r in results))
-                          + "\n\n".join("\n".join(r["lines"]) for r in results) + "\n", encoding="utf-8")
-    return report
+        for r in result.fixes:
+            if len(r._lines) == 1:
+                r.status = "interrupted"
+                r._lines.append(_t("Не обработан: запуск прерван."))
+        result.report.parent.mkdir(parents=True, exist_ok=True)
+        result.report.write_text(_t("# Решение комментариев {}{}\n\nСтоимость: ${:.2f}\n\n", stamp, _t(" (сухой режим)") if dry else '', result.cost_usd)
+                                 + "\n\n".join("\n".join(r._lines) for r in result.fixes) + "\n", encoding="utf-8")
+    return result

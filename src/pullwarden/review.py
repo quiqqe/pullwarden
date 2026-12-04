@@ -13,7 +13,8 @@ from pathlib import Path
 from . import blocks, engines, github, gitws, hostenv, skills, util
 from .config import Repo
 from .engines import Mode, Policy
-from .publish import Outcome, publish
+from .publish import STATUS, Outcome, publish
+from .results import Operation, Review, ReviewRun, Skipped, findings, verdict
 from . import i18n
 from .i18n import _t
 
@@ -57,7 +58,7 @@ def mark_seen(done: dict) -> None:
     os.replace(tmp, path)
 
 
-def candidates(repo: Repo, nodes: list[dict], me: str, seen: dict | None = None) -> tuple[list[dict], list[str]]:
+def candidates(repo: Repo, nodes: list[dict], me: str, seen: dict | None = None) -> tuple[list[dict], list[Skipped]]:
     """Кого ревьюить по расписанию: head PR ещё не проверен. Сравниваем SHA, а не даты: коммит может быть сделан раньше
     ревью и запушен после (даты бы его потеряли), а PR без новых находок не оставляет комментария (даты брали бы его каждый
     прогон). Даты — только для PR, проверенных до появления записи SHA (например, другим инструментом с тем же marker).
@@ -65,24 +66,32 @@ def candidates(repo: Repo, nodes: list[dict], me: str, seen: dict | None = None)
     seen = load_seen() if seen is None else seen
     take, skip = [], []
     for p in sorted(nodes, key=lambda p: p["createdAt"]):
-        labels = {l["name"] for l in p["labels"]["nodes"]}
-        last = p["commits"]["nodes"]
-        committed = last[0]["commit"]["committedDate"] if last else ""
-        reviewed = _reviewed_at(p, me, repo.marker)
-        if repo.skip_drafts and p["isDraft"]:
-            skip.append(f"#{p['number']} draft")
-        elif labels & set(repo.skip_labels):
-            skip.append(_t("#{} лейбл {}", p['number'], ', '.join(sorted(labels & set(repo.skip_labels)))))
-        elif seen.get(f"{repo.name}#{p['number']}") == p["headRefOid"]:
-            skip.append(_t("#{} head {} уже проверен", p['number'], p['headRefOid'][:7]))
-        elif f"{repo.name}#{p['number']}" not in seen and reviewed and committed <= reviewed:
-            skip.append(_t("#{} без новых коммитов с ревью {}", p['number'], reviewed[:10]))
+        why = skip_reason(repo, p, me, seen)
+        if why:
+            skip.append(why)
         else:
-            take.append(dict(p, _reviewed=reviewed))
+            take.append(dict(p, _reviewed=_reviewed_at(p, me, repo.marker)))
     take.sort(key=lambda p: (bool(p["_reviewed"]), p["createdAt"]))
     for p in take[repo.max_prs:]:
-        skip.append(_t("#{} в очереди (лимит {})", p['number'], repo.max_prs))
+        skip.append(Skipped(repo.name, p["number"], "limit", _t("#{} в очереди (лимит {})", p['number'], repo.max_prs)))
     return take[:repo.max_prs], skip
+
+
+def skip_reason(repo: Repo, p: dict, me: str, seen: dict) -> Skipped | None:
+    """Почему PR не брать в ревью сейчас: draft, лейбл из skip_labels, этот head уже проверен; None — брать."""
+    n, labels = p["number"], {l["name"] for l in p["labels"]["nodes"]}
+    last = (p.get("commits") or {}).get("nodes") or []
+    committed = last[0]["commit"]["committedDate"] if last else ""
+    reviewed = _reviewed_at(p, me, repo.marker) if "comments" in p else ""
+    if repo.skip_drafts and p["isDraft"]:
+        return Skipped(repo.name, n, "draft", f"#{n} draft")
+    if labels & set(repo.skip_labels):
+        return Skipped(repo.name, n, "label", _t("#{} лейбл {}", n, ', '.join(sorted(labels & set(repo.skip_labels)))))
+    if seen.get(f"{repo.name}#{n}") == p["headRefOid"]:
+        return Skipped(repo.name, n, "already_reviewed", _t("#{} head {} уже проверен", n, p['headRefOid'][:7]))
+    if f"{repo.name}#{n}" not in seen and reviewed and committed <= reviewed:
+        return Skipped(repo.name, n, "no_new_commits", _t("#{} без новых коммитов с ревью {}", n, reviewed[:10]))
+    return None
 
 
 SECTIONS = {"ru": ("## Что проверить\n", "## Что вывести\n"), "en": ("## What to check\n", "## What to output\n")}
@@ -222,11 +231,13 @@ def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
     return lines
 
 
-def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> list[str]:
+def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> Review:
     n = pr["number"]
     raw = state_dir("reports") / f"{stamp}-{repo.name.replace('/', '_')}-{n}.jsonl"
     raw.parent.mkdir(parents=True, exist_ok=True)
-    lines = [f"## {repo.name}#{n}: {pr['title']}", ""]
+    r = Review(repo.name, n, pr.get("title", ""), ((pr.get("author") or {}).get("login") or ""),
+               f"https://github.com/{repo.name}/pull/{n}", pr.get("headRefOid", ""), raw=str(raw))
+    lines = r._lines = [f"## {repo.name}#{n}: {pr['title']}", ""]
     util.progress(_t("▶ ревью {}#{}", repo.name, n))
     wt, ref = str(gitws.wt_root(repo) / f"review-{n}"), f"refs/pullwarden/review-{n}"
     if os.path.exists(wt):
@@ -239,19 +250,27 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> lis
                                 model=repo.model, raw_path=str(raw), note=lambda m: util.progress(f"  {repo.name}#{n}: {m}"))
     except Exception as e:  # один упавший PR не роняет остальные
         util.progress(f"✗ {repo.name}#{n}: {e}")
-        return lines + [_t("**Ревью упало:** {}", e)], False, ""
+        r.status, r.error = "failed", str(e)
+        lines.append(_t("**Ревью упало:** {}", e))
+        return r
     finally:
         gitws.remove(repo, wt, ref)
         gitws.sh("git", "update-ref", "-d", f"{ref}-base", cwd=repo.path)
     util.progress(_t("◀ {}#{} готово, ${:.2f}", repo.name, n, res.cost) + (_t(", субагентов {}", len(res.subagents)) if res.subagents else ""))
+    r.cost_usd, r.subagents, r.denied, r.tool_errors = res.cost, list(res.subagents), list(res.denied), list(res.errors)
     lines += [_t("_Не подключено: {}_", '; '.join(problems)), ""] if problems else []
     if res.error:
-        return lines + [_t("**Движок вернул ошибку:** {}", res.error[:500]), "", _t("Поток: `{}`", raw)], False, ""
+        r.status, r.error = "engine_error", res.error[:500]
+        lines += [_t("**Движок вернул ошибку:** {}", res.error[:500]), "", _t("Поток: `{}`", raw)]
+        return r
     parsed = blocks.parse(res.text)
     out = Outcome()
     publish(repo, n, parsed, out, dry)
+    r.findings = findings([i for i in parsed.inline if i.pr == n], [x for x in parsed.notes if x[0] == n])
+    r.operations = [Operation(w, s, d) for w, s, d in out.ops]
+    r.unposted = [what for what, _ in out.unposted]
     lines += [parsed.text.strip(), "", _t("| Операция | Статус | Результат |"), "|---|---|---|"]
-    lines += [f"| {w} | {s} | {r.replace('|', '/')} |" for w, s, r in out.ops] or [_t("| — | — | записей не было |")]
+    lines += [f"| {w} | {_t(STATUS[s])} | {d.replace('|', '/')} |" for w, s, d in out.ops] or [_t("| — | — | записей не было |")]
     if res.subagents:
         lines += ["", _t("Субагенты ({} из {}): ", len(res.subagents), repo.subagents) + ", ".join(f"`{x}`" for x in res.subagents)]
     if res.errors:
@@ -262,16 +281,18 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> lis
     for what, text in out.unposted:
         lines += ["", _t("<details><summary>Не опубликовано: {}</summary>", what), "", text.strip(), "", "</details>"]
     lines.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res.cost, raw))
-    m = re.search(r"(?:Вердикт|Verdict):?\**\s*(❌|⏳|✅)", parsed.text)
-    return lines, bool(parsed.text.strip()), m.group(1) if m else ""
+    r.verdict, r._answered = verdict(parsed.text), bool(parsed.text.strip())
+    return r
 
 
-def summary(jobs: list, results: list) -> list[str]:
+def summary(results: list[Review]) -> list[str]:
     """Итог сверху отчёта: счётчик и кого слить, кто ждёт, кому доработки."""
+    emoji = {"merge": "✅", "wait": "⏳", "block": "❌", "none": ""}
     by = {"✅": [], "⏳": [], "❌": [], "": []}
-    for (repo, pr), r in zip(jobs, results):
-        who = ((pr.get("author") or {}).get("login") or "")
-        by[r[2]].append(f"{repo.name}#{pr['number']}" + (f" ({who})" if r[2] == "❌" and who else ""))
+    for r in results:
+        v = emoji[r.verdict]
+        by[v].append(f"{r.repo}#{r.number}" + (f" ({r.author})" if v == "❌" and r.author else ""))
+    jobs = results
     if not jobs:
         return []
     out = [_t("**Проверено {} PR: ✅ готово {}, ⏳ ждут {}, ❌ с доработками {}", len(jobs), len(by['✅']), len(by['⏳']), len(by['❌']))
@@ -283,31 +304,40 @@ def summary(jobs: list, results: list) -> list[str]:
     return out + [""]
 
 
-def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: str = "") -> Path:
-    """prs: {репо: [номера]} — ревьюить ровно эти, без правила «новые коммиты»; None — отбор по расписанию."""
+def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: str = "", if_new: bool = False) -> ReviewRun:
+    """prs: {репо: [номера]} — ревьюить ровно эти, без правила «новые коммиты»; None — отбор по расписанию.
+    if_new — и явные PR пропускать по тем же правилам, что отбор (draft, лейблы, этот head уже проверен), но без лимита.
+    Отчёт пишется и при падении посреди прогона: опубликованное в готовых PR в нём остаётся."""
     stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M%S")
-    me = github.me()
-    jobs, header = [], []
-    for repo in repos:
-        if prs is not None and repo.name not in prs:
-            continue
-        if prs is not None:
-            nodes = github.prs_by_number(repo.name, prs[repo.name])
-            take, skip = nodes, []
-        else:
-            take, skip = candidates(repo, github.open_prs(repo.name, repo.label, state_dir("cache")), me)
-        util.progress(_t("{}: в ревью {}, пропущено {}", repo.name, len(take), len(skip)))
-        header.append(_t("- {}: в ревью {}", repo.name, ', '.join('#' + str(p['number']) for p in take) or _t("нет"))
-                      + (_t("; пропущены: {}", '; '.join(skip)) if skip else ""))
-        jobs += [(repo, p) for p in take]
-    with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
-        results = list(ex.map(lambda j: review_one(j[0], j[1], dry, stamp, me), jobs))
-    sections = [r[0] for r in results]
-    if not dry:  # сухой прогон ничего не опубликовал — head не считается проверенным
-        mark_seen({f"{repo.name}#{pr['number']}": pr["headRefOid"] for (repo, pr), r in zip(jobs, results) if r[1]})
-    header = summary(jobs, results) + header
-    report = state_dir("reports") / f"review-{stamp}.md"
-    report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(_t("# Ревью {}{}\n\n", stamp, _t(" (сухой режим)") if dry else '') + "\n".join(header) + "\n\n"
-                      + "\n\n".join("\n".join(s) for s in sections) + "\n", encoding="utf-8")
-    return report
+    result = ReviewRun(report=state_dir("reports") / f"review-{stamp}.md")
+    header: list[str] = []
+    try:
+        me = github.me()
+        jobs = []
+        for repo in repos:
+            if prs is not None and repo.name not in prs:
+                continue
+            if prs is not None:
+                take, skip = github.prs_by_number(repo.name, prs[repo.name]), []
+                if if_new:
+                    seen = load_seen()
+                    skip = [w for w in (skip_reason(repo, p, me, seen) for p in take) if w]
+                    take = [p for p in take if p["number"] not in {w.number for w in skip}]
+            else:
+                take, skip = candidates(repo, github.open_prs(repo.name, repo.label, state_dir("cache")), me)
+            result.skipped += skip
+            util.progress(_t("{}: в ревью {}, пропущено {}", repo.name, len(take), len(skip)))
+            header.append(_t("- {}: в ревью {}", repo.name, ', '.join('#' + str(p['number']) for p in take) or _t("нет"))
+                          + (_t("; пропущены: {}", '; '.join(w.detail for w in skip)) if skip else ""))
+            jobs += [(repo, p) for p in take]
+        with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
+            for r in ex.map(lambda j: review_one(j[0], j[1], dry, stamp, me), jobs):
+                result.reviews.append(r)
+        if not dry:  # сухой прогон ничего не опубликовал — head не считается проверенным
+            mark_seen({f"{r.repo}#{r.number}": r.head for r in result.reviews if r._answered})
+    finally:
+        result.report.parent.mkdir(parents=True, exist_ok=True)
+        result.report.write_text(_t("# Ревью {}{}\n\n", stamp, _t(" (сухой режим)") if dry else '')
+                                 + "\n".join(summary(result.reviews) + header) + "\n\n"
+                                 + "\n\n".join("\n".join(r._lines) for r in result.reviews) + "\n", encoding="utf-8")
+    return result
