@@ -10,9 +10,8 @@ ADDRESS = re.compile(r"^(?:https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)(?:[
 def parse(cfg: Config, targets: list[str], repo: str = "") -> dict[str, list[int]]:
     """Адреса `N`, `#N`, `owner/name#N`, ссылка на PR (через запятую тоже) → {репозиторий: номера}, без дублей.
     Голый номер — в репозиторий --repo или в единственный репозиторий конфига. Репозиторий вне конфига — ValueError."""
-    known = {r.name.lower(): r.name for r in cfg.repos}
-    if repo and repo.lower() not in known:
-        raise ValueError(_t("репозитория {} нет в конфиге", repo))
+    if repo:
+        repo = cfg.repo(repo).name
     out: dict[str, list[int]] = {}
     for text in (x.strip() for t in targets for x in t.split(",")):
         if not text:
@@ -25,11 +24,9 @@ def parse(cfg: Config, targets: list[str], repo: str = "") -> dict[str, list[int
         if number < 1:
             raise ValueError(_t("не адрес PR: «{}» (нужно N, owner/name#N или ссылка на PR)", text))
         if name:
-            if name.lower() not in known:
-                raise ValueError(_t("репозитория {} нет в конфиге", name))
-            name = known[name.lower()]
+            name = cfg.repo(name).name
         elif repo:
-            name = known[repo.lower()]
+            name = repo
         elif len(cfg.repos) == 1:
             name = cfg.repos[0].name
         else:
@@ -40,11 +37,10 @@ def parse(cfg: Config, targets: list[str], repo: str = "") -> dict[str, list[int
     return out
 
 
-def listing(repo: Repo, me: str) -> list[dict]:
-    """Открытые PR репозитория (по его лейблу) с отметкой, какой head уже проверен."""
+def listing(repo: Repo, me: str, seen: dict) -> list[dict]:
+    """Открытые PR репозитория (по его лейблу) с отметкой, какой head уже проверен (seen — review.load_seen())."""
     from . import github
-    from .review import _reviewed_at, load_seen, state_dir
-    seen = load_seen()
+    from .review import _reviewed_at, state_dir
     out = []
     for p in github.open_prs(repo.name, repo.label, state_dir("cache")):
         names = [l["name"] for l in p["labels"]["nodes"]]

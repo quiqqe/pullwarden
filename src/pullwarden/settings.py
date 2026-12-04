@@ -264,10 +264,8 @@ class Setting:
 
 
 def _repo(cfg: config.Config, name: str) -> tuple[int, config.Repo]:
-    for i, r in enumerate(cfg.repos):
-        if r.name.lower() == name.lower():
-            return i, r
-    raise ValueError(_t("репозитория {} нет в конфиге", name))
+    r = cfg.repo(name)
+    return cfg.repos.index(r), r
 
 
 def lookup(cfg: config.Config, key: str, repo: str = "") -> Setting:

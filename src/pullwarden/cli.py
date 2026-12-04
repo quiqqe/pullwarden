@@ -8,7 +8,7 @@ import sys
 from . import __version__, config, engines, schedule
 from . import i18n
 from .i18n import _t
-from .util import Busy
+from .util import RUN_TIMEOUT, Busy
 
 
 class BadConfig(ValueError):
@@ -22,11 +22,11 @@ def _load(**kw) -> config.Config:
         raise BadConfig(str(e)) from None
 
 
-def _answer(args, result=None, code: int = 0) -> int:
+def _answer(args, result=None, code: int = 0, error: dict | None = None) -> int:
     """С --json — единственный JSON в stdout; без него ничего не печатает: текст для человека печатает команда."""
     if getattr(args, "json", False):
         from . import util
-        print(json.dumps(util.answer(args.cmd, result, code), ensure_ascii=False, indent=1))
+        print(json.dumps(util.answer(args.cmd, result, code, error), ensure_ascii=False, indent=1))
     return code
 
 
@@ -65,17 +65,18 @@ def _config_key(args) -> int:
     cfg = _load(need_repos=False)
     st = settings.lookup(cfg, args.key, args.repo or "")
     shown = f"{st.repo.name} {st.key}" if st.repo else args.key
-    secret = (st.section, st.key) == ("tracker", "token_cmd")  # аргументы бывают секретом — как в config show --json
+    repo = st.repo.name if st.repo else None
+    value = settings.value_of(cfg, st)
+    if (st.section, st.key) == ("tracker", "token_cmd"):
+        value = value[:1]  # аргументы бывают секретом — как в config show --json
     if args.action == "get":
-        value = settings.value_of(cfg, st)[:1] if secret else settings.value_of(cfg, st)
         if args.json:
-            return _answer(args, {"key": args.key, "repo": st.repo.name if st.repo else None, "value": value})
+            return _answer(args, {"key": args.key, "repo": repo, "value": value})
         print(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
         return 0
     if args.action == "options":
         kind = st.kind[0] if isinstance(st.kind, tuple) else st.kind
-        result = {"key": args.key, "repo": st.repo.name if st.repo else None, "kind": kind,
-                  "value": settings.value_of(cfg, st)[:1] if secret else settings.value_of(cfg, st),
+        result = {"key": args.key, "repo": repo, "kind": kind, "value": value,
                   "options": settings.options(cfg, st), "free": kind not in ("choice", "bool")}
         if args.json:
             return _answer(args, result)
@@ -91,7 +92,7 @@ def _config_key(args) -> int:
     else:
         value, notes = None, settings.unset(cfg, st)
     if args.json:
-        return _answer(args, {"key": args.key, "repo": st.repo.name if st.repo else None, "value": value, "notes": notes})
+        return _answer(args, {"key": args.key, "repo": repo, "value": value, "notes": notes})
     print(_t("сохранено: {} → {}", shown, json.dumps(value, ensure_ascii=False)) if args.action == "set" else _t("убрано: {} (действует значение по умолчанию)", shown))
     for n in notes:
         print(n)
@@ -173,8 +174,7 @@ def cmd_schedule(args) -> int:
     base = [exe] if exe else [sys.executable, "-m", "pullwarden"]
     run, missed = base + ["morning", "--open"], base + ["morning", "--missed"]  # отчёт открывается сам
     from . import util
-    from .review import state_dir
-    if args.action in ("install", "remove") and util.running(state_dir("reports").parent / "run.lock"):
+    if args.action in ("install", "remove") and util.running(util.lock_path()):
         # переустановка задачи launchd/systemd убила бы идущий по расписанию прогон посреди публикации
         raise Busy(_t("идёт прогон: менять расписание после него, иначе установка его оборвёт (pullwarden "
                            "watch)"))
@@ -208,14 +208,13 @@ def _targets(args) -> list[str]:
 def cmd_review(args) -> int:
     from . import preflight, prs, review
     cfg = _load()
-    if args.repo and not any(r.name.lower() == args.repo.lower() for r in cfg.repos):
-        raise ValueError(_t("репозитория {} нет в конфиге", args.repo))
+    only = [cfg.repo(args.repo)] if args.repo else cfg.repos
     found = None
     if _targets(args):
         found = prs.parse(cfg, _targets(args), args.repo or "")
         repos = [r for r in cfg.repos if r.name in found]
     elif args.all:
-        repos = [r for r in cfg.repos if not args.repo or r.name.lower() == args.repo.lower()]
+        repos = only
     else:
         raise ValueError(_t("укажи PR (123, owner/name#123, ссылка) или --all (отбор по новым коммитам, как по расписанию)"))
     preflight.require("review", cfg, repos)
@@ -237,17 +236,11 @@ def _run(kind: str, args, body) -> int:
 
 
 def _one_repo(cfg, name):
-    repos = [r for r in cfg.repos if not name or r.name.lower() == name.lower()]
-    if len(repos) != 1:
-        raise ValueError(_t("репозиторий {} не найден в конфиге", name) if name else _t("в конфиге несколько репозиториев — укажи --repo"))
-    return repos[0]
-
-
-def _numbers(text: str) -> list[int]:
-    try:
-        return [int(x.strip().lstrip("#")) for x in text.split(",") if x.strip()]
-    except ValueError:
-        raise ValueError(_t("номера PR через запятую, а не «{}»", text)) from None
+    if name:
+        return cfg.repo(name)
+    if len(cfg.repos) != 1:
+        raise ValueError(_t("в конфиге несколько репозиториев — укажи --repo"))
+    return cfg.repos[0]
 
 
 def cmd_fix(args) -> int:
@@ -259,7 +252,7 @@ def cmd_fix(args) -> int:
     if len(found) > 1:
         raise ValueError(_t("fix за один вызов — PR одного репозитория"))
     name, numbers = next(iter(found.items()))
-    repo = next(r for r in cfg.repos if r.name == name)
+    repo = cfg.repo(name)
     preflight.require("fix", cfg, [repo])
     return _run("fix", args, lambda stamp: fix.run(repo, numbers, args.dry, stamp))
 
@@ -290,13 +283,15 @@ def cmd_morning(args) -> int:
 
 
 def cmd_prs(args) -> int:
+    from concurrent.futures import ThreadPoolExecutor
     from . import github, prs
+    from .review import load_seen
     cfg = _load()
-    repos = [r for r in cfg.repos if not args.repo or r.name.lower() == args.repo.lower()]
-    if not repos:
-        raise ValueError(_t("репозитория {} нет в конфиге", args.repo))
+    repos = [cfg.repo(args.repo)] if args.repo else cfg.repos
     me = github.me()  # как в review: иначе «проверен» в списке разошёлся бы с тем, что решит ревью
-    rows = [row for r in repos for row in prs.listing(r, me)]
+    seen = load_seen()
+    with ThreadPoolExecutor(max_workers=4) as ex:  # каждый репозиторий — свой запрос к GitHub
+        rows = [row for part in ex.map(lambda r: prs.listing(r, me, seen), repos) for row in part]
     if args.json:
         return _answer(args, {"prs": rows})
     for x in rows:
@@ -332,8 +327,7 @@ def cmd_watch(args) -> int:
         print(_t("прогонов ещё не было"))
         return 1
     from . import util
-    from .review import state_dir
-    lock = state_dir("reports").parent / "run.lock"
+    lock = util.lock_path()
     print(_t("== {} (Ctrl+C — выйти, прогон продолжится)", path.name))
     text = path.read_text(encoding="utf-8")
     print("\n".join(text.replace("== END ==\n", "").splitlines()[-40:]), flush=True)  # хвост, а не весь файл
@@ -360,7 +354,7 @@ def cmd_report(args) -> int:
         if not re.fullmatch(r"[\w-]+", args.id):
             raise ValueError(_t("не id прогона: «{}» (смотри pullwarden runs)", args.id))
         rid = args.id
-        path = next((p for p in (reports / f"{rid}.md", reports / f"{rid}-crash.md") if p.exists()), None)
+        path = util.report_for(reports, rid)
     else:
         path = _latest("*.md")
         rid = path.stem.removesuffix("-crash") if path else ""
@@ -392,11 +386,11 @@ def cmd_prompt(args) -> int:
         return 0
     if args.kind == "summary":
         return _text(args, morning.summary_prompt(cfg, _t("(здесь будут результаты ревью)"), True, ""))
-    repo = _one_repo(cfg, args.repo)
-    from . import github
-    numbers = _numbers(args.pr) if args.pr else []
-    if not numbers:
+    from . import github, prs
+    if not args.pr:
         raise ValueError(_t("укажи --pr N"))
+    name, numbers = next(iter(prs.parse(cfg, [args.pr], args.repo or "").items()))
+    repo = cfg.repo(name)
     found = github.prs_by_number(repo.name, numbers[:1])
     if not found:
         raise ValueError(_t("PR #{} в {} не найден", numbers[0], repo.name))
@@ -494,7 +488,7 @@ ERRORS = [(Busy, 5, "busy"), (BadConfig, 2, "bad_config"), (FileNotFoundError, 2
 def _run_flags(p, dry_help: str) -> None:
     p.add_argument("--dry", action="store_true", help=dry_help)
     p.add_argument("--open", action="store_true", help=_t("открыть отчёт после прогона"))
-    p.add_argument("--wait", nargs="?", type=_duration, const=None, default=0, metavar=_t("ВРЕМЯ"),
+    p.add_argument("--wait", nargs="?", type=_duration, const=RUN_TIMEOUT, default=0, metavar=_t("ВРЕМЯ"),
                    help=_t("идёт другой прогон — ждать его (90s, 30m, 1h; без значения — до 2 часов)"))
     _json_flag(p)
 
@@ -581,7 +575,7 @@ def parser() -> argparse.ArgumentParser:
     pp.add_argument("kind", choices=["review", "summary", "init"])
     pp.add_argument("key", nargs="?", help=_t("для init: review_prompt, review_extra или fix_extra"))
     pp.add_argument("--repo", help=_t("owner/name из конфига; нужен, если репозиториев несколько"))
-    pp.add_argument("--pr", default="", help=_t("номер PR для review"))
+    pp.add_argument("--pr", default="", help=_t("PR для review: 123, owner/name#123 или ссылка"))
     _json_flag(pp)
     pp.set_defaults(func=cmd_prompt)
     return ap
@@ -599,22 +593,15 @@ def main(argv: list[str] | None = None) -> int:
         except (FileNotFoundError, ValueError) as e:
             print(_t("ошибка: {}", e), file=sys.stderr)
             return 2
-    from . import util
-    if getattr(args, "wait", 0) is None:
-        args.wait = util.RUN_TIMEOUT  # --wait без значения: дольше одного прогона ждать незачем
     try:
         return args.func(args)
     except KeyboardInterrupt:  # прогон уже записал отчёт (guarded); сюда — Ctrl+C вне прогона, например в --wait
         print(_t("\nпрервано"), file=sys.stderr)
-        if getattr(args, "json", False):
-            print(json.dumps(util.answer(args.cmd, None, 130, {"code": "interrupted", "message": "KeyboardInterrupt"}), indent=1))
-        return 130
+        return _answer(args, None, 130, {"code": "interrupted", "message": "KeyboardInterrupt"})
     except (FileNotFoundError, ValueError, RuntimeError) as e:
         code, kind = next((c, k) for t, c, k in ERRORS if isinstance(e, t))
         print(_t("ошибка: {}", e), file=sys.stderr)
-        if getattr(args, "json", False):
-            print(json.dumps(util.answer(args.cmd, None, code, {"code": kind, "message": str(e)}), ensure_ascii=False, indent=1))
-        return code
+        return _answer(args, None, code, {"code": kind, "message": str(e)})
 
 
 if __name__ == "__main__":

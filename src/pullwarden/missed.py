@@ -28,11 +28,8 @@ def state(now: datetime) -> str:
 
 
 def mark(value: str, now: datetime) -> None:
-    p = mark_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps({"date": now.date().isoformat(), "state": value}), encoding="utf-8")
-    os.replace(tmp, p)
+    from .util import write_json
+    write_json(mark_path(), {"date": now.date().isoformat(), "state": value})
 
 
 def due(cfg: Config, now: datetime) -> bool:

@@ -200,13 +200,13 @@ class RobustnessTest(unittest.TestCase):
         import subprocess
         from pullwarden import util
         calls = []
-        orig = subprocess.run
-        subprocess.run = lambda cmd, **k: calls.append(cmd)
+        orig = subprocess.Popen
+        subprocess.Popen = lambda cmd, **k: calls.append(cmd)  # настоящее уведомление из теста ушло бы на экран
         old = os.environ.pop("PULLWARDEN_NO_NOTIFY", None)
         try:
             util.notify("pullwarden", "упал: KeyError: 'x' \"y\"")
         finally:
-            subprocess.run = orig
+            subprocess.Popen = orig
             if old:
                 os.environ["PULLWARDEN_NO_NOTIFY"] = old
         self.assertEqual(calls[0][-1], "упал: KeyError: 'x' \"y\"")  # текст аргументом, скрипт не трогает

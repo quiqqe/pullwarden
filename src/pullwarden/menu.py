@@ -477,10 +477,9 @@ def apply_schedule(msg: str) -> tuple[str, bool]:
     """Новое время сразу применяется — но только к уже стоящему расписанию (ставить его без спроса нельзя) и не во
     время прогона (переустановка задачи его оборвала бы)."""
     from . import schedule, util
-    from .review import state_dir
     if not schedule.installed():
         return msg + _t("; расписание не стоит — «Поставить расписание», когда понадобится"), False
-    if util.running(state_dir("reports").parent / "run.lock"):
+    if util.running(util.lock_path()):
         return msg + _t("; идёт прогон — расписание обновится после «Поставить расписание»"), True
     r = subprocess.run([sys.executable, "-m", "pullwarden", "schedule", "install"], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
@@ -599,8 +598,7 @@ def main() -> int:
             return 0
         if isinstance(action, list):
             from . import util
-            from .review import state_dir
-            if action[0] in ("morning",) and util.running(state_dir("reports").parent / "run.lock"):
+            if action[0] in ("morning",) and util.running(util.lock_path()):
                 print(_t("прогон уже идёт, показываю его ход"))
                 action = ["watch"]
             wait_child(action)

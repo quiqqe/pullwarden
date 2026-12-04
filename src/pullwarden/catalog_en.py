@@ -79,8 +79,6 @@ EN = {
         "write nothing to GitHub",
     "показать промпт: review — для PR, summary — сводки":
         "show a prompt: review for a PR, summary for the summary",
-    "номер PR для review":
-        "PR number for review",
     "уже есть: {}":
         "already exists: {}",
     "нет":
@@ -93,12 +91,8 @@ EN = {
         "--prs needs --repo: there are several repositories in the config",
     "укажи --prs 1,2 (конкретные PR) или --all (отбор по новым коммитам, как по расписанию)":
         "specify --prs 1,2 (particular PRs) or --all (PRs with new commits, as on schedule)",
-    "репозиторий {} не найден в конфиге":
-        "repository {} not found in the config",
     "в конфиге несколько репозиториев — укажи --repo":
         "there are several repositories in the config, specify --repo",
-    "номера PR через запятую, а не «{}»":
-        "PR numbers separated by commas, not \"{}\"",
     "(здесь будут результаты ревью)":
         "(review results will be here)",
     "ошибка: {}":
@@ -1056,4 +1050,5 @@ EN = {
     "отчёта {} нет (смотри pullwarden runs)": "no report {} (see pullwarden runs)",
     "репозитория {} уже нет в конфиге": "repository {} is no longer in the config",
     "{} записан в конфиге отдельной таблицей — убери его вручную: {}": "{} is written as a separate table in the config; remove it by hand: {}",
+    "PR для review: 123, owner/name#123 или ссылка": "PR for review: 123, owner/name#123 or a link",
 }
