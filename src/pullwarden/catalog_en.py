@@ -905,4 +905,48 @@ EN = {
         "line",
     "прогон дольше {} мин":
         "run took longer than {} min",
+    "укажи PR: 123, owner/name#123 или ссылку":
+        "specify a PR: 123, owner/name#123 or a link",
+    "fix за один вызов — PR одного репозитория":
+        "fix takes PRs of one repository per call",
+    "проверен":
+        "reviewed",
+    "время: 90s, 30m или 1h, а не «{}»":
+        "time like 90s, 30m or 1h, not \"{}\"",
+    "ВРЕМЯ":
+        "TIME",
+    "идёт другой прогон — ждать его (90s, 30m, 1h; без значения — до 2 часов)":
+        "another run is in progress: wait for it (90s, 30m, 1h; no value means up to 2 hours)",
+    "ответ одним JSON в stdout (для скриптов; docs/cli.md)":
+        "answer as a single JSON on stdout (for scripts; docs/cli.md)",
+    "123, owner/name#123 или ссылка на PR; можно несколько":
+        "123, owner/name#123 or a PR link; several allowed",
+    "с адресами PR: пропустить draft, лейблы-исключения и уже проверенный head — как при --all":
+        "with PR addresses: skip drafts, excluded labels and an already reviewed head, as --all does",
+    "123, owner/name#123 или ссылка на PR; один репозиторий":
+        "123, owner/name#123 or a PR link; one repository",
+    "открытые PR из конфига: автор, статус, проверен ли нынешний head":
+        "open PRs of the configured repositories: author, status, whether the current head is reviewed",
+    "прогоны: идёт, готово, частично, упал, прерван":
+        "runs: running, done, partial, failed, interrupted",
+    "сколько последних показать":
+        "how many recent runs to show",
+    "открыть отчёт: последний или по id из pullwarden runs":
+        "open a report: the latest or by id from pullwarden runs",
+    "id прогона; без него — последний":
+        "run id; the latest if omitted",
+    "укажи PR (123, owner/name#123, ссылка) или --all (отбор по новым коммитам, как по расписанию)":
+        "specify PRs (123, owner/name#123, a link) or --all (PRs with new commits, as the schedule does)",
+    "ревью {}":
+        "review {}",
+    "не id прогона: «{}» (смотри pullwarden runs)":
+        "not a run id: \"{}\" (see pullwarden runs)",
+    "у прогона {} нет JSON-итога":
+        "run {} has no JSON result",
+    "отчёта {} нет":
+        "no report {}",
+    "не адрес PR: «{}» (нужно N, owner/name#N или ссылка на PR)":
+        "not a PR address: \"{}\" (use N, owner/name#N or a PR link)",
+    "номер {} без репозитория: в конфиге несколько — укажи owner/name#N или --repo":
+        "number {} has no repository and the config has several: use owner/name#N or --repo",
 }

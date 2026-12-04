@@ -331,6 +331,18 @@ class RunTest(FakeGh):
         review.prepare, review.gitws.remove = self.orig_prepare, self.orig_remove
         super().tearDown()
 
+    def test_if_new_skips_reviewed_head_without_engine(self):
+        eng = FakeEngine(text(COMMENT, IN_DIFF))
+        engines.get = lambda name: eng
+        review.run([REPO], {"o/r": [7]}, dry=False)
+        calls = len(eng.calls)
+        again = review.run([REPO], {"o/r": [7]}, dry=False, if_new=True)
+        self.assertEqual(len(eng.calls), calls)  # повторное событие на тот же head не оплачивается
+        self.assertEqual([(w.number, w.reason) for w in again.skipped], [(7, "already_reviewed")])
+        self.assertEqual(again.reviews, [])
+        review.run([REPO], {"o/r": [7]}, dry=False)  # без --if-new явный PR проверяется всегда
+        self.assertGreater(len(eng.calls), calls)
+
     def test_explicit_prs_to_report(self):
         eng = FakeEngine(text(COMMENT, IN_DIFF))
         engines.get = lambda name: eng
