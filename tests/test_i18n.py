@@ -57,7 +57,7 @@ class CatalogTest(unittest.TestCase):
                         keys += [c.value for c in inner if isinstance(c.value, str) and CYR.search(c.value)]
             bare = [(n.lineno, n.value[:60]) for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
                     and CYR.search(n.value) and n not in wrapped and n not in docs]
-            if p.name == "review.py":
+            if p.name == "results.py":
                 bare = [b for b in bare if "Вердикт|Verdict" not in b[1]]  # узнаёт вердикт на обоих языках
             if p.name == "cli.py":
                 bare = [b for b in bare if not b[1].startswith("Language / Язык")]

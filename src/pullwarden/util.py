@@ -3,6 +3,8 @@ import os
 import subprocess
 import sys
 import threading
+import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from .i18n import _t
@@ -74,9 +76,9 @@ def open_file(path: Path) -> None:
 class Failed(Exception):
     """Прогон дошёл до отчёта, но неудачно (сводка оборвана и т.п.): отчёт уже записан, уведомить «упал»."""
 
-    def __init__(self, report: Path, why: str):
+    def __init__(self, report: Path, why: str, result=None):
         super().__init__(why)
-        self.report = report
+        self.report, self.result = report, result
 
 
 RUN_TIMEOUT = 7200  # общий потолок прогона: зависший прогон не держит планировщик вечно
@@ -129,38 +131,91 @@ def keep_awake() -> subprocess.Popen | None:
         return None
 
 
-def guarded(kind: str, reports: Path, body) -> Path:
-    """Прогон под замком, с caffeinate, общим таймаутом и отчётом «ПРОГОН УПАЛ» при любой ошибке."""
+class Busy(RuntimeError):
+    """Идёт другой прогон, а ждать не велели или время ожидания вышло."""
+
+
+@dataclass
+class RunOutcome:
+    """Итог прогона для CLI и `reports/<id>.json`: status — done | partial | failed | timeout | interrupted."""
+    id: str
+    kind: str
+    status: str
+    started_at: str
+    finished_at: str = ""
+    dry: bool = False
+    result: object = None
+    report: Path | None = None
+    error: dict | None = None
+
+
+EXIT = {"done": 0, "partial": 1, "failed": 3, "timeout": 4, "interrupted": 130}
+
+
+def acquire(lock: "RunLock", wait: float) -> None:
+    """Замок прогона; занят — ждать до wait секунд. Порядок ожидающих не гарантирован: замок ОС — не очередь."""
+    end = time.monotonic() + wait
+    while not lock.acquire():
+        if time.monotonic() >= end:
+            raise Busy(_t("прогон pullwarden уже идёт — смотри его ход: pullwarden watch"))
+        time.sleep(1)
+
+
+def write_outcome(reports: Path, o: RunOutcome, payload: dict) -> None:
+    """reports/<id>.json — через временный файл: читатель не увидит половину."""
+    import json
+    path = reports / f"{o.id}.json"
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def envelope(o: RunOutcome) -> dict:
+    """Ответ команды прогона: один и тот же в stdout (--json) и в reports/<id>.json."""
+    from .results import SCHEMA, to_dict
+    return {"schema": SCHEMA, "command": o.kind, "ok": o.status == "done", "exit_code": EXIT[o.status],
+            "run": {"id": o.id, "status": o.status, "started_at": o.started_at, "finished_at": o.finished_at, "dry": o.dry},
+            "result": to_dict(o.result) if o.result is not None and not isinstance(o.result, Path) else None,
+            "error": o.error, "report": str(o.report) if o.report else None}
+
+
+def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) -> RunOutcome:
+    """Прогон под замком, с caffeinate, общим таймаутом и отчётом «ПРОГОН УПАЛ» при любой ошибке. body(stamp) возвращает
+    результат с .report (или путь к отчёту); итог пишется в reports/<id>.json при любом исходе."""
     import traceback
     lock = RunLock(reports.parent / "run.lock")
-    if not lock.acquire():
-        raise RuntimeError(_t("прогон pullwarden уже идёт — смотри его ход: pullwarden watch"))
+    acquire(lock, wait)
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    o = RunOutcome(f"{kind}-{stamp}", kind, "done", datetime.now().astimezone().isoformat(timespec="seconds"), dry=dry)
     start_progress(reports / f"{kind}-{stamp}.progress.log")
     notify("pullwarden", _t("Прогон {} запущен", kind))  # по расписанию прогон стартует без окна — иначе его не видно
     awake = keep_awake()
+    timed_out = threading.Event()
 
     def overtime():
         # сначала гасим агентов (с детьми): каждый запуск движка упадёт, а его finally уберёт токен, worktree,
         # спрятанный .opencode — прогон дойдёт до отчёта сам. Выход силой — только если и это не помогло за 2 минуты
         from .engines._proc import kill_all
+        timed_out.set()
         progress(_t("✗ прогон дольше {} мин: останавливаю агентов ({})", RUN_TIMEOUT // 60, kill_all()))
         notify("pullwarden", _t("Прогон {} оборван по таймауту", kind))
         hard = threading.Timer(120, lambda: (finish_progress(None), os._exit(4)))
         hard.daemon = True
         hard.start()
 
-    timer = threading.Timer(RUN_TIMEOUT, overtime)
+    timer = threading.Timer(RUN_TIMEOUT, overtime)  # после замка: ожидание не съедает время прогона
     timer.daemon = True
     timer.start()
     try:
-        report = body(stamp)
+        o.result = body(stamp)
+        o.report = getattr(o.result, "report", o.result)
+        if getattr(o.result, "failed", False):
+            o.status = "partial"
         notify("pullwarden", _t("Отчёт {} {} готов", kind, stamp[:10]))
-        return report
     except Failed as e:
         progress(f"✗ {e}")
         notify("pullwarden", _t("Прогон {} неудачен: {}", kind, str(e)[:80]))
-        return e.report
+        o.status, o.result, o.report, o.error = "failed", e.result, e.report, {"code": "crash", "message": str(e)}
     except BaseException as e:
         # отдельный файл: отчёт прогона (что уже запушено и опубликовано) мог успеть записаться — не затираем его
         report = reports / f"{kind}-{stamp}-crash.md"
@@ -169,12 +224,20 @@ def guarded(kind: str, reports: Path, body) -> Path:
         report.write_text(_t("# ПРОГОН УПАЛ ({}, {})\n\n{}: {}\n\n## Ход прогона\n\n```\n{}```\n\n## Трассировка\n\n```\n{}```\n", kind, stamp, type(e).__name__, e, tail, traceback.format_exc()[-4000:]), encoding="utf-8")
         progress(_t("✗ прогон упал: {}", e))
         notify("pullwarden", _t("Прогон {} упал: {}", kind, str(e)[:80]))
-        if isinstance(e, KeyboardInterrupt):
-            raise
-        return report
+        interrupted = isinstance(e, KeyboardInterrupt)
+        o.status, o.report = ("interrupted" if interrupted else "failed"), report
+        o.error = {"code": "interrupted" if interrupted else "crash", "message": f"{type(e).__name__}: {e}"}
     finally:
+        if timed_out.is_set():
+            o.status, o.error = "timeout", {"code": "timeout", "message": _t("прогон дольше {} мин", RUN_TIMEOUT // 60)}
+        o.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
         timer.cancel()
+        try:
+            write_outcome(reports, o, envelope(o))
+        except OSError:
+            pass  # итог в JSON — дополнение к отчёту; не записался — прогон от этого не хуже
         finish_progress(None)
         if awake:
             awake.terminate()
         lock.release()
+    return o

@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pullwarden import config, engines, morning, preflight, review, util  # noqa: E402
+from pullwarden import config, engines, morning, preflight, results, review, util  # noqa: E402
 from pullwarden.engines import Mcp, Mode, Policy, Result  # noqa: E402
 
 
@@ -84,11 +84,11 @@ class MorningRunTest(unittest.TestCase):
         self.engine = FakeEngine()
         engines.get = lambda name: self.engine
 
-        def fake_review(repos, prs, dry, stamp=""):
+        def fake_review(repos, prs, dry, stamp="", **kw):
             p = Path(self.tmp) / "review.md"
             p.write_text("# Ревью\n\n## o/r#7\n| комментарий #7 | OK | url |\n", encoding="utf-8")
             self.review_args = (prs, dry)
-            return p
+            return results.ReviewRun(report=p)
         review.run = fake_review
 
     def tearDown(self):
@@ -99,7 +99,7 @@ class MorningRunTest(unittest.TestCase):
     def test_with_tracker(self):
         c = cfg_with('[tracker]\nkind = "youtrack"\nname = "youtrack"\nurl = "https://x/mcp"\ntoken_cmd = ["echo", "t"]\n')
         reports = review.state_dir("reports")
-        report = util.guarded("morning", reports, lambda stamp: morning.run(c, weekly=None, dry=True, stamp=stamp))
+        report = util.guarded("morning", reports, lambda stamp: morning.run(c, weekly=None, dry=True, stamp=stamp)).report
         body = report.read_text(encoding="utf-8")
         pol = self.engine.policies[0]
         self.assertEqual(pol.mode, Mode.SUMMARY)
@@ -145,7 +145,7 @@ class MorningRunTest(unittest.TestCase):
     def test_guarded_failure_report_lock_and_end(self):
         reports = review.state_dir("reports")
         boom = lambda stamp: (_ for _ in ()).throw(RuntimeError("отбор PR упал"))  # noqa: E731
-        report = util.guarded("review", reports, boom)
+        report = util.guarded("review", reports, boom).report
         body = report.read_text(encoding="utf-8")
         self.assertTrue(body.startswith("# ПРОГОН УПАЛ (review"))
         self.assertIn("отбор PR упал", body)

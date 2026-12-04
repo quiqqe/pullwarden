@@ -903,4 +903,6 @@ EN = {
         "opencode exited with code {} without an answer",
     "строка кода":
         "line",
+    "прогон дольше {} мин":
+        "run took longer than {} min",
 }

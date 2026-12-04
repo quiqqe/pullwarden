@@ -105,7 +105,7 @@ class PublishTest(FakeGh):
         review_ = posts["repos/o/r/pulls/7/reviews"]
         self.assertEqual(review_["commit_id"], HEAD)
         self.assertEqual([(c["path"], c["line"]) for c in review_["comments"]], [("a.php", 2)])
-        self.assertIn(("строки #7 (1)", "OK", "https://github.test/repos/o/r/pulls/7/reviews"), out.ops)
+        self.assertIn(("строки #7 (1)", "ok", "https://github.test/repos/o/r/pulls/7/reviews"), out.ops)
         single = [p for path, p in self.posts() if path == "repos/o/r/pulls/7/comments"]
         self.assertEqual([(p["path"], p.get("start_line"), p["line"]) for p in single], [("a.php", 3, 20), ("a.php", None, 99)])
         edit = next(c["args"] for c in self.calls() if c["args"][:2] == ["pr", "edit"])
@@ -146,7 +146,7 @@ class PublishTest(FakeGh):
         out = self.run_publish(text(COMMENT, note, note.replace("NOTE 7", "NOTE 8")))
         self.assertEqual([path for path, _ in self.posts()], ["repos/o/r/issues/7/comments"] * 2)
         self.assertTrue(self.posts()[1][1]["body"].startswith("<!-- pullwarden -->\n### 🟡 Неблокирующее"))
-        self.assertTrue(any(s == "ОТКЛОНЕНО" for _, s, _ in out.ops))
+        self.assertTrue(any(s == "rejected" for _, s, _ in out.ops))
         open(self.log, "w").close()
         out = self.run_publish(text(COMMENT, note, OUTSIDE), dry=True)
         self.assertEqual((self.posts(), out.held_lines), ([], []))  # в готовую команду строка вне дифа не попадает
@@ -224,7 +224,7 @@ class PublishTest(FakeGh):
     def test_foreign_label_and_foreign_pr_rejected(self):
         out = self.run_publish(text("<<<COMMENT 8>>>\nне тот PR\n<<<END>>>", "<<<LABEL 7: team>>>"))
         self.assertEqual(self.posts(), [])
-        self.assertEqual([s for _, s, _ in out.ops], ["ОТКЛОНЕНО", "ОТКЛОНЕНО"])
+        self.assertEqual([s for _, s, _ in out.ops], ["rejected", "rejected"])
 
     def test_dry_and_comment_off_post_nothing(self):
         for dry, repo in ((True, REPO), (False, Repo(name="o/r", path="/x", comment=False))):
@@ -236,7 +236,7 @@ class PublishTest(FakeGh):
     def test_broken_block_logged(self):
         out = self.run_publish("<<<COMMENT 7>>>\nбез конца\n")
         self.assertEqual(self.posts(), [])
-        self.assertEqual(out.ops[0][1], "ОШИБКА")
+        self.assertEqual(out.ops[0][1], "error")
 
 
 def node(n, created, committed, comments=(), labels=(), draft=False):
@@ -259,7 +259,7 @@ class CandidatesTest(unittest.TestCase):
                  node(6, "2026-01-06", "2026-02-01")]
         take, skip = review.candidates(repo, nodes, "me", seen={})
         self.assertEqual([p["number"] for p in take], [3, 6])  # сначала без ревью, старые первыми; лимит 2
-        joined = " | ".join(skip)
+        joined = " | ".join(s.detail for s in skip)
         for s in ("#1 без новых коммитов", "#4 лейбл Готово", "#5 draft", "#2 в очереди"):
             self.assertIn(s, joined)
 
@@ -275,7 +275,7 @@ class SeenShaTest(unittest.TestCase):
         quiet = dict(node(2, "2026-01-02", "2026-02-01"), headRefOid="same2")
         take, skip = review.candidates(repo, [late_push, quiet], "me", seen={"o/r#1": "old1", "o/r#2": "same2"})
         self.assertEqual([p["number"] for p in take], [1])
-        self.assertIn("#2 head same2 уже проверен", " | ".join(skip))
+        self.assertIn("#2 head same2 уже проверен", " | ".join(s.detail for s in skip))
 
 
 class PromptTest(unittest.TestCase):
@@ -334,7 +334,7 @@ class RunTest(FakeGh):
     def test_explicit_prs_to_report(self):
         eng = FakeEngine(text(COMMENT, IN_DIFF))
         engines.get = lambda name: eng
-        report = review.run([REPO], {"o/r": [7]}, dry=False)
+        report = review.run([REPO], {"o/r": [7]}, dry=False).report
         body = report.read_text(encoding="utf-8")
         self.assertEqual(eng.calls[0].mode, engines.Mode.REVIEW)  # ревью идёт только с правами на чтение
         self.assertEqual(eng.calls[0].workdir, self.wts[0])  # в своём worktree, а не в клоне человека
@@ -347,7 +347,7 @@ class RunTest(FakeGh):
     def test_unposted_saved_with_send_command(self):
         os.environ["GH_FAIL"] = json.dumps({"issues/7/comments": "HTTP 502"})
         engines.get = lambda name: FakeEngine(text(COMMENT, IN_DIFF))
-        body = review.run([REPO], {"o/r": [7]}, dry=False).read_text(encoding="utf-8")
+        body = review.run([REPO], {"o/r": [7]}, dry=False).report.read_text(encoding="utf-8")
         self.assertIn("gh pr comment 7 --repo o/r --body-file ", body)
         self.assertIn("gh api -X POST repos/o/r/pulls/7/reviews --input ", body)
         saved = json.loads(next(review.state_dir("reports").glob("unposted-*.review.json")).read_text(encoding="utf-8"))
@@ -357,7 +357,7 @@ class RunTest(FakeGh):
 
     def test_summary_counts_verdicts(self):
         engines.get = lambda name: FakeEngine("# PR #7\n\nВердикт: ❌ не мержить\n\n" + COMMENT)
-        body = review.run([REPO], {"o/r": [7]}, dry=True).read_text(encoding="utf-8")
+        body = review.run([REPO], {"o/r": [7]}, dry=True).report.read_text(encoding="utf-8")
         self.assertIn("**Проверено 1 PR: ✅ готово 0, ⏳ ждут 0, ❌ с доработками 1.**", body)
         self.assertIn("**Слей:** нечего", body)
         self.assertIn("**Доработки:** o/r#7", body)
@@ -371,7 +371,7 @@ class RunTest(FakeGh):
 
     def test_engine_failure_is_reported_not_raised(self):
         engines.get = lambda name: FakeEngine(RuntimeError("модель недоступна"))
-        body = review.run([REPO], {"o/r": [7]}, dry=False).read_text(encoding="utf-8")
+        body = review.run([REPO], {"o/r": [7]}, dry=False).report.read_text(encoding="utf-8")
         self.assertIn("**Ревью упало:** модель недоступна", body)
         self.assertEqual(review.load_seen(), {})  # упавшее ревью не считается проверкой head
         self.assertEqual(self.posts(), [])
