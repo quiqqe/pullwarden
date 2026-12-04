@@ -12,6 +12,7 @@ from xml.sax.saxutils import escape
 from .i18n import _t
 
 LABEL = "dev.pullwarden.review"
+MISSED_LABEL = "dev.pullwarden.missed"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
@@ -38,29 +39,39 @@ def _days(days: list[str]) -> list[str]:
     return [d for d in DAYS if d in days]
 
 
-def launchd(cmd: list[str], time: str, days: list[str], home: Path) -> Plan:
+def _plist(label: str, cmd: list[str], trigger: str, log: Path) -> str:
+    args = "".join(f"<string>{escape(a)}</string>" for a in cmd)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>{label}</string>
+  <key>ProgramArguments</key><array>{args}</array>
+  {trigger}
+  <key>StandardOutPath</key><string>{log}.out</string>
+  <key>StandardErrorPath</key><string>{log}.err</string>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>{escape(os.environ.get('PATH', ''))}</string></dict>
+</dict></plist>
+"""
+
+
+def launchd(cmd: list[str], time: str, days: list[str], home: Path, missed: list[str] | None = None) -> Plan:
+    """missed — вторая задача, при входе в систему: launchd не догоняет время, на которое Mac был выключен."""
     h, m = _hm(time)
     weekday = {d: (i + 1) % 7 for i, d in enumerate(DAYS)}  # launchd: 0 — воскресенье
     cal = "".join(f"<dict><key>Weekday</key><integer>{weekday[d]}</integer><key>Hour</key><integer>{h}</integer>"
                   f"<key>Minute</key><integer>{m}</integer></dict>" for d in _days(days))
-    args = "".join(f"<string>{escape(a)}</string>" for a in cmd)
     logs = home / "Library/Logs/pullwarden"
-    plist = home / f"Library/LaunchAgents/{LABEL}.plist"
-    body = f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>{LABEL}</string>
-  <key>ProgramArguments</key><array>{args}</array>
-  <key>StartCalendarInterval</key><array>{cal}</array>
-  <key>StandardOutPath</key><string>{logs}/review.out</string>
-  <key>StandardErrorPath</key><string>{logs}/review.err</string>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>{escape(os.environ.get('PATH', ''))}</string></dict>
-</dict></plist>
-"""
+    agents = home / "Library/LaunchAgents"
+    files = {agents / f"{LABEL}.plist": _plist(LABEL, cmd, f"<key>StartCalendarInterval</key><array>{cal}</array>", logs / "review")}
+    if missed:
+        files[agents / f"{MISSED_LABEL}.plist"] = _plist(MISSED_LABEL, missed, "<key>RunAtLoad</key><true/>", logs / "missed")
     uid = str(os.getuid()) if hasattr(os, "getuid") else "0"
-    return Plan("launchd", {plist: body},
-                [["mkdir", "-p", str(logs)], ["launchctl", "bootout", f"gui/{uid}/{LABEL}"], ["launchctl", "bootstrap", f"gui/{uid}", str(plist)]],
-                [["launchctl", "bootout", f"gui/{uid}/{LABEL}"]], [plist])
+    # обе метки снимаются всегда: при установке без missed старая задача входа не должна остаться
+    labels = [LABEL, MISSED_LABEL]
+    return Plan("launchd", files,
+                [["mkdir", "-p", str(logs)]] + [["launchctl", "bootout", f"gui/{uid}/{x}"] for x in labels]
+                + [["launchctl", "bootstrap", f"gui/{uid}", str(f)] for f in files],
+                [["launchctl", "bootout", f"gui/{uid}/{x}"] for x in labels], [agents / f"{x}.plist" for x in labels])
 
 
 def systemd(cmd: list[str], time: str, days: list[str], home: Path) -> Plan:
@@ -87,21 +98,25 @@ def cron_line(cmd: list[str], time: str, days: list[str]) -> str:
     return f"{m} {h} * * {dow} PATH={shlex.quote(os.environ.get('PATH', '/usr/bin:/bin'))} {shlex.join(cmd)} {CRON_MARK}"
 
 
-def schtasks(cmd: list[str], time: str, days: list[str]) -> Plan:
+def schtasks(cmd: list[str], time: str, days: list[str], missed: list[str] | None = None) -> Plan:
     h, m = _hm(time)
     d = ",".join(x.upper() for x in _days(days))
     tr = subprocess.list2cmdline(cmd)
-    return Plan("schtasks", {}, [["schtasks", "/Create", "/F", "/TN", "pullwarden-review", "/SC", "WEEKLY", "/D", d,
-                                  "/ST", f"{h:02d}:{m:02d}", "/TR", tr]],
-                [["schtasks", "/Delete", "/F", "/TN", "pullwarden-review"]], [])
+    create = [["schtasks", "/Create", "/F", "/TN", "pullwarden-review", "/SC", "WEEKLY", "/D", d, "/ST", f"{h:02d}:{m:02d}", "/TR", tr]]
+    if missed:
+        create.append(["schtasks", "/Create", "/F", "/TN", "pullwarden-missed", "/SC", "ONLOGON", "/TR", subprocess.list2cmdline(missed)])
+    return Plan("schtasks", {}, create,
+                [["schtasks", "/Delete", "/F", "/TN", x] for x in ("pullwarden-review", "pullwarden-missed")], [])
 
 
-def plan(cmd: list[str], time: str, days: list[str], platform: str = sys.platform, home: Path | None = None) -> Plan:
+def plan(cmd: list[str], time: str, days: list[str], platform: str = sys.platform, home: Path | None = None,
+         missed: list[str] | None = None) -> Plan:
+    """missed — команда при входе в систему для пропущенного прогона; systemd догоняет сам (Persistent), cron не умеет."""
     home = home or Path.home()
     if platform == "darwin":
-        return launchd(cmd, time, days, home)
+        return launchd(cmd, time, days, home, missed)
     if platform == "win32":
-        return schtasks(cmd, time, days)
+        return schtasks(cmd, time, days, missed)
     if shutil.which("systemctl") and (home / ".config").exists():
         return systemd(cmd, time, days, home)
     return Plan("cron", {}, [], [], [])
@@ -124,11 +139,14 @@ def installed() -> bool:
     return any(f.exists() for f in p.remove_files)
 
 
-def install(cmd: list[str], time: str, days: list[str]) -> str:
-    p = plan(cmd, time, days)
+def install(cmd: list[str], time: str, days: list[str], missed: list[str] | None = None) -> str:
+    p = plan(cmd, time, days, missed=missed)
     if p.kind == "cron":
         _crontab(lambda lines: lines + [cron_line(cmd, time, days)])
         return _t("cron: строка добавлена в crontab")
+    for f in p.remove_files:
+        if f not in p.files:  # launchd грузит при входе всё из LaunchAgents: лишняя задача не должна остаться файлом
+            f.unlink(missing_ok=True)
     for path, body in p.files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(body, encoding="utf-8")

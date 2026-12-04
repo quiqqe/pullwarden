@@ -50,7 +50,8 @@ def cmd_schedule(args) -> int:
     cfg = config.load()
     # установленная команда (pipx), а не «python -m»: из планировщика пакет иначе не найдётся
     exe = shutil.which("pullwarden")
-    run = ([exe] if exe else [sys.executable, "-m", "pullwarden"]) + ["morning", "--open"]  # отчёт открывается сам
+    base = [exe] if exe else [sys.executable, "-m", "pullwarden"]
+    run, missed = base + ["morning", "--open"], base + ["morning", "--missed"]  # отчёт открывается сам
     from . import util
     from .review import state_dir
     if args.action in ("install", "remove") and util.running(state_dir("reports").parent / "run.lock"):
@@ -65,7 +66,7 @@ def cmd_schedule(args) -> int:
         print(_t("в конфиге нет [schedule] time"))
         return 1
     if args.action == "show":
-        p = schedule.plan(run, cfg.schedule.time, cfg.schedule.days)
+        p = schedule.plan(run, cfg.schedule.time, cfg.schedule.days, missed=missed)
         print(_t("планировщик: {}", p.kind))
         if p.kind == "cron":
             print(schedule.cron_line(run, cfg.schedule.time, cfg.schedule.days))
@@ -74,7 +75,7 @@ def cmd_schedule(args) -> int:
         for c in p.commands:
             print("$ " + " ".join(c))
         return 0
-    print(schedule.install(run, cfg.schedule.time, cfg.schedule.days))
+    print(schedule.install(run, cfg.schedule.time, cfg.schedule.days, missed))
     return 0
 
 
@@ -134,9 +135,21 @@ def cmd_fix(args) -> int:
 
 
 def cmd_morning(args) -> int:
-    from . import morning, preflight, util
+    from datetime import datetime
+    from . import missed, morning, preflight, util
     cfg = config.load()
+    now = datetime.now()
+    if args.missed:
+        if not missed.due(cfg, now):
+            return 0
+        missed.mark("asked", now)  # до окна: второй вход, пока окно висит, второго вопроса не даст
+        if not missed.ask(cfg.schedule.time):
+            print(_t("пропущенный прогон: не сегодня"))
+            return 0
+        args.open = True
     preflight.require("morning", cfg, cfg.repos)
+    if not args.dry:
+        missed.mark("ran", now)
     from .review import state_dir
     report = util.guarded("morning", state_dir("reports"), lambda stamp: morning.run(cfg, True if args.weekly else None, args.dry, stamp))
     print(_t("отчёт: {}", report))
@@ -254,6 +267,8 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--weekly", action="store_true", help=_t("добавить недельные метрики не в weekly_day"))
     m.add_argument("--dry", action="store_true", help=_t("ничего не писать в GitHub"))
     m.add_argument("--open", action="store_true", help=_t("открыть отчёт после прогона"))
+    m.add_argument("--missed", action="store_true", help=_t("при входе в систему: если прогон по расписанию сегодня "
+                                                            "пропущен, один раз спросить, запустить ли его"))
     m.set_defaults(func=cmd_morning)
     sub.add_parser("watch", help=_t("смотреть ход последнего прогона")).set_defaults(func=cmd_watch)
     sub.add_parser("report", help=_t("открыть последний отчёт")).set_defaults(func=cmd_report)

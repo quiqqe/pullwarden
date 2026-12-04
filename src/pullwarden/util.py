@@ -137,6 +137,7 @@ def guarded(kind: str, reports: Path, body) -> Path:
         raise RuntimeError(_t("прогон pullwarden уже идёт — смотри его ход: pullwarden watch"))
     stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
     start_progress(reports / f"{kind}-{stamp}.progress.log")
+    notify("pullwarden", _t("Прогон {} запущен", kind))  # по расписанию прогон стартует без окна — иначе его не видно
     awake = keep_awake()
 
     def overtime():

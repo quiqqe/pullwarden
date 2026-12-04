@@ -351,8 +351,10 @@ your code.
 <summary><b>Nothing happened at the scheduled time. Why?</b></summary>
 
 Check that the job is installed (`pullwarden schedule install`; a time in the config alone starts nothing) and that
-`pullwarden doctor` is clean. On macOS a run missed during sleep starts on wake, but a run missed while the Mac was off is
-skipped. A failed environment check is written only to `~/Library/Logs/pullwarden/review.err`.
+`pullwarden doctor` is clean. On macOS a run missed during sleep starts on wake. If the Mac was off, at the next login
+pullwarden asks once whether to run it now; whatever you answer, it does not ask again that day (and it does not ask if
+the run already happened today). Windows asks the same way at logon, systemd catches up on its own, cron does not.
+A failed environment check is written only to `~/Library/Logs/pullwarden/review.err`.
 </details>
 
 <details>

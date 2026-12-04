@@ -53,6 +53,16 @@ EN = {
         "write nothing to GitHub, report only",
     "открыть отчёт после прогона":
         "open the report after the run",
+    "при входе в систему: если прогон по расписанию сегодня пропущен, один раз спросить, запустить ли его":
+        "at login: if today's scheduled run was missed, ask once whether to run it",
+    "пропущенный прогон: не сегодня":
+        "missed run: not today",
+    "Ревью по расписанию в {} было пропущено. Запустить сейчас?":
+        "The scheduled review at {} was missed. Run it now?",
+    "Не сегодня":
+        "Not today",
+    "Запустить":
+        "Run",
     "решить комментарии ревью в PR: правки, пуш, ответы в треды":
         "resolve review comments in PRs: edits, push, replies in threads",
     "owner/name из конфига; нужен, если репозиториев несколько":
@@ -867,6 +877,8 @@ EN = {
         "Run {} stopped by timeout",
     "Отчёт {} {} готов":
         "Report {} {} is ready",
+    "Прогон {} запущен":
+        "Run {} started",
     "Прогон {} неудачен: {}":
         "Run {} was unsuccessful: {}",
     "# ПРОГОН УПАЛ ({}, {})\n\n{}: {}\n\n## Ход прогона\n\n```\n{}```\n\n## Трассировка\n\n```\n{}```\n":
