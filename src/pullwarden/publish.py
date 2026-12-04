@@ -133,7 +133,8 @@ def _review(repo: Repo, pr: int, sha: str, items: list, out: Outcome, held_stale
             out.unposted += [(f"{c['path']}:{c['line']}", c["body"]) for c in comments]
             out.held_lines = held_stale + comments
             return
-        out.op(_t("строки #{} ({})", pr, len(comments)), "error", _t("{}; шлю по одному", e))
+        # не ошибка: дальше каждый комментарий уходит сам, и его исход — отдельной строкой журнала
+        out.op(_t("строки #{} ({})", pr, len(comments)), "skipped", _t("{}; шлю по одному", e))
     out.held_lines = held_stale
     for i in items:
         _outside(repo, pr, sha, i, True, out)

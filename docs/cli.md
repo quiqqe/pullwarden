@@ -28,6 +28,7 @@ the details on one command.
 | `pullwarden review --all [--repo owner/name]` | Reviews PRs that have no review yet or have a commit newer than the last review |
 | `pullwarden fix PR…` | Resolves review threads in the PRs: edits, push without force, replies in the threads. One repository per call |
 | `pullwarden morning [--weekly]` | Full run: review by selection, tracker, weekly metrics, summary. This is what the schedule runs |
+| `pullwarden morning --missed` | Run at login by the schedule: if today's scheduled run was missed, ask whether to run it now |
 
 Every run takes the run lock: one run at a time on the machine. `--dry` publishes and pushes nothing, but **still runs
 the model**, so it costs money.
@@ -90,7 +91,10 @@ Duplicates are dropped. `--prs 1,2` still works and adds to the addresses.
 | `--dry` | Write nothing to GitHub. The model still runs |
 | `--open` | Open the report when the run ends |
 | `--json` | Print one JSON document on stdout (see [JSON](#json)) |
-| `--wait [TIME]` | If another run is in progress, wait for it instead of exiting with 5. `90s`, `30m`, `1h`; without a value, up to 2 hours (the limit of one run). Waiting runs are not queued in order |
+| `--wait [TIME]` | If another run is in progress, wait for it instead of exiting with 5. `90s`, `30m`, `1h`: the unit is required. Without a value, up to 2 hours (the limit of one run). Waiting runs are not queued in order |
+
+`--wait` takes the next word as its value, so put PR addresses before it: `review 12 --wait`, or write `--wait=30m`.
+`review --wait 12` fails with 2 instead of taking PR 12 for twelve seconds.
 
 `review` also takes:
 
@@ -116,7 +120,8 @@ The verdict is not an exit code: ❌ is a successful review, not a failure. To f
 
 ## JSON
 
-With `--json` a command prints exactly one JSON document on stdout and nothing else. Progress goes to stderr. Errors in
+Every command except `menu`, `help` and `watch` takes `--json`. With it a command prints exactly one JSON document on
+stdout and nothing else. Progress goes to stderr. Errors in
 the arguments themselves (an unknown option) stay plain text on stderr with exit code 2.
 
 ### Envelope
@@ -229,6 +234,11 @@ history.
 | `repo add` · `remove` | `{"name"}` |
 | `plugin list` | `{"plugins": [{"id", "path", "scope", "note", "enabled", "chosen"}]}` |
 | `schedule show` | `{"kind", "time", "days", "cron", "files", "commands"}` |
+| `schedule install` · `remove` | `{"message"}` |
+| `config init` · `prompt init` | `{"path"}`: the file created |
+| `plugin install` | `{"id", "scope", "message"}` |
+| `prompt review` · `summary` | `{"text"}`: the prompt |
+| `morning --missed` | Without a run: `{"missed": "not_due"}` (nothing was missed, or the question was already asked today) or `{"missed": "declined"}`. When the answer is yes, the result of `morning` |
 
 ## Settings
 
@@ -258,7 +268,7 @@ The command says so when the schedule is installed.
 
 | What | Where |
 |---|---|
-| Config | `~/.config/pullwarden/config.toml` (`%APPDATA%\pullwarden` on Windows); `PULLWARDEN_CONFIG` overrides |
+| Config | `~/.config/pullwarden/config.toml` (`%APPDATA%\pullwarden` on Windows); `XDG_CONFIG_HOME` moves the folder, `PULLWARDEN_CONFIG` sets the file |
 | Reports, run results, raw agent streams | `~/.local/state/pullwarden/reports/` (`%LOCALAPPDATA%\pullwarden` on Windows); `XDG_STATE_HOME` overrides |
 | Run lock | `run.lock` next to `reports/` |
 | PR list cache | `~/.cache/pullwarden/`; `XDG_CACHE_HOME` overrides |
@@ -304,6 +314,7 @@ Set up from scratch without the menu:
 
 ```bash
 pullwarden config init --lang en
+pullwarden repo remove owner/repo --yes   # the example repository from init
 pullwarden repo add ~/code/app
 pullwarden config set team.me my-login
 pullwarden config set --repo owner/app max_prs 3
@@ -318,4 +329,4 @@ Changes for existing scripts compared with versions before the JSON results:
 - A failed run used to exit with 0; now it exits with 3. A bad call used to exit with 1 in places; now it is 2.
 - `schedule install` and `remove` during a run exit with 5 instead of 1.
 - `config init` over an existing config exits with 2 instead of 1.
-- `report` without arguments works as before.
+- `report` without arguments works as before. `report ID` for a run that does not exist exits with 2 instead of 1.

@@ -199,7 +199,19 @@ def write_checked(path: Path, text: str) -> None:
 
 
 def save(cfg: config.Config, section: str, key: str, value, index: int) -> None:
-    edit(cfg, lambda text: tomledit.set_value(text, section, key, value, index))
+    """index — номер [[repo]] в cfg; под замком репозиторий ищется заново по имени (см. _repo_index)."""
+    name = cfg.repos[index].name if section == "repo" else ""
+    edit(cfg, lambda text: tomledit.set_value(text, section, key, value, _repo_index(text, name) if name else index))
+
+
+def _repo_index(text: str, name: str) -> int:
+    """Номер [[repo]] с этим именем в тексте, прочитанном под замком: номер из конфига, загруженного раньше, мог
+    устареть — другой процесс добавил или убрал репозиторий, и правка ушла бы в чужой."""
+    import tomllib
+    for i, r in enumerate(tomllib.loads(text).get("repo", [])):
+        if str(r.get("name", "")).lower() == name.lower():
+            return i
+    raise ValueError(_t("репозитория {} уже нет в конфиге", name))
 
 
 def prompt_template(key: str) -> str:
@@ -366,15 +378,25 @@ def edit(cfg: config.Config, change) -> None:
 
 def set_value(cfg: config.Config, s: Setting, value) -> list[str]:
     """Записать значение; вернуть заметки для человека (например, что расписание надо переустановить)."""
-    section = "repo" if s.repo else s.section
-    edit(cfg, lambda text: tomledit.set_value(text, section, s.key, value, s.index))
+    if s.repo:
+        edit(cfg, lambda text: tomledit.set_value(text, "repo", s.key, value, _repo_index(text, s.repo.name)))
+    else:
+        edit(cfg, lambda text: tomledit.set_value(text, s.section, s.key, value))
     return _notes(s)
 
 
 def unset(cfg: config.Config, s: Setting) -> list[str]:
     """Убрать строку из файла: действует значение по умолчанию."""
-    section = "repo" if s.repo else s.section
-    edit(cfg, lambda text: tomledit.unset(text, section, s.key, s.index))
+    section, name = ("repo", s.repo.name) if s.repo else (s.section, "")
+
+    def change(text: str) -> str:
+        index = _repo_index(text, name) if name else -1
+        out = tomledit.unset(text, section, s.key, index)
+        if tomledit.get(out, section, s.key, index) is not None:
+            # ключ записан не строкой «key = …» в своей секции, а подтаблицей ([tracker.statuses]) или через точку
+            raise ValueError(_t("{} записан в конфиге отдельной таблицей — убери его вручную: {}", s.key, cfg.path))
+        return out
+    edit(cfg, change)
     return _notes(s)
 
 
@@ -408,8 +430,8 @@ def add_repo(cfg: config.Config, path: str, name: str = "") -> str:
 
 def remove_repo(cfg: config.Config, name: str) -> str:
     """Убрать [[repo]] из конфига; клон не трогается."""
-    idx, r = _repo(cfg, name)
-    edit(cfg, lambda text: tomledit.remove_table(text, "repo", idx))
+    _, r = _repo(cfg, name)
+    edit(cfg, lambda text: tomledit.remove_table(text, "repo", _repo_index(text, r.name)))
     return r.name
 
 

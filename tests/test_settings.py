@@ -71,6 +71,23 @@ class SettingsTest(unittest.TestCase):
         got = config.load(self.path)
         self.assertEqual((got.team.me, got.repos[0].model), ("me", "sonnet"))
 
+    def test_stale_repo_index_edits_the_named_repo(self):
+        two = BASE.format(d=self.d) + f'\n[[repo]]\nname = "o/s"\npath = "{self.d}"\n'
+        self.path.write_text(two, encoding="utf-8")
+        cfg = config.load(self.path)  # o/s — второй [[repo]]
+        self.path.write_text(two.replace('[[repo]]\nname = "o/r"', '[[repo]]\nname = "o/q"'), encoding="utf-8")
+        self.path.write_text(self.path.read_text().replace(f'[[repo]]\nname = "o/q"\npath = "{self.d}"\nmodel = "opus"\n', ""))
+        settings.set_value(cfg, settings.lookup(cfg, "model", "o/s"), "sonnet")  # другой процесс убрал первый [[repo]]
+        self.assertEqual([(r.name, r.model) for r in config.load(self.path).repos], [("o/s", "sonnet")])
+
+    def test_unset_of_subtable_is_2_and_file_untouched(self):
+        self.path.write_text(self.path.read_text() + '\n[[repo.checks]]\nglob = "*.php"\ncmd = ["php", "-l", "{file}"]\n',
+                             encoding="utf-8")
+        before = self.path.read_bytes()
+        self.assertTrue(config.load(self.path).repos[0].checks)
+        self.assertEqual(self.cli("config", "unset", "--repo", "o/r", "checks"), 2)  # а не «убрано», когда не убрано
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_repo_add_remove(self):
         clone = Path(self.d) / "app"
         subprocess.run(["git", "init", "-q", str(clone)], check=True)

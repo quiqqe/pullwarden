@@ -335,6 +335,9 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
                 result.reviews.append(r)
         if not dry:  # сухой прогон ничего не опубликовал — head не считается проверенным
             mark_seen({f"{r.repo}#{r.number}": r.head for r in result.reviews if r._answered})
+    except BaseException as e:
+        e.partial = result  # guarded положит сделанное в JSON-итог: часть PR уже опубликована
+        raise
     finally:
         result.report.parent.mkdir(parents=True, exist_ok=True)
         result.report.write_text(_t("# Ревью {}{}\n\n", stamp, _t(" (сухой режим)") if dry else '')

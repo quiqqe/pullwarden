@@ -228,7 +228,17 @@ def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) 
         timed_out.set()
         progress(_t("✗ прогон дольше {} мин: останавливаю агентов ({})", RUN_TIMEOUT // 60, kill_all()))
         notify("pullwarden", _t("Прогон {} оборван по таймауту", kind))
-        hard = threading.Timer(120, lambda: (finish_progress(None), os._exit(4)))
+
+        def hard_exit():
+            o.status, o.error = "timeout", {"code": "timeout", "message": _t("прогон дольше {} мин", RUN_TIMEOUT // 60)}
+            o.finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
+            try:
+                write_outcome(reports, o, envelope(o))
+            except (OSError, TypeError, ValueError):
+                pass  # выходим в любом случае: зависший прогон держит замок
+            finish_progress(None)
+            os._exit(4)
+        hard = threading.Timer(120, hard_exit)
         hard.daemon = True
         hard.start()
 
@@ -254,7 +264,7 @@ def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) 
         progress(_t("✗ прогон упал: {}", e))
         notify("pullwarden", _t("Прогон {} упал: {}", kind, str(e)[:80]))
         interrupted = isinstance(e, KeyboardInterrupt)
-        o.status, o.report = ("interrupted" if interrupted else "failed"), report
+        o.status, o.report, o.result = ("interrupted" if interrupted else "failed"), report, getattr(e, "partial", None)
         o.error = {"code": "interrupted" if interrupted else "crash", "message": f"{type(e).__name__}: {e}"}
     finally:
         if timed_out.is_set():

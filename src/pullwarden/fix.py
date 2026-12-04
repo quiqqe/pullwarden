@@ -438,6 +438,9 @@ def run(repo: Repo, numbers: list[int], dry: bool, stamp: str = "") -> FixRun:
     try:
         with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
             list(ex.map(safe, result.fixes))
+    except BaseException as e:
+        e.partial = result  # guarded положит сделанное в JSON-итог: пуш и ответы уже могли пройти
+        raise
     finally:
         # и при Ctrl+C: пуш и часть ответов уже могли пройти, отчёт о них нужен
         for r in result.fixes:
