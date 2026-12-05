@@ -1051,4 +1051,5 @@ EN = {
     "репозитория {} уже нет в конфиге": "repository {} is no longer in the config",
     "{} записан в конфиге отдельной таблицей — убери его вручную: {}": "{} is written as a separate table in the config; remove it by hand: {}",
     "PR для review: 123, owner/name#123 или ссылка": "PR for review: 123, owner/name#123 or a link",
+    "сеть недоступна ({}), повтор через {} с": "network unavailable ({}), retrying in {} s",
 }

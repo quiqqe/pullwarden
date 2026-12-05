@@ -4,6 +4,7 @@ import os
 
 os.environ["PULLWARDEN_NO_NOTIFY"] = "1"  # тесты не шлют уведомления ОС человеку
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pullwarden import blocks, engines, fix, review  # noqa: E402
+from pullwarden import blocks, engines, fix, github, review  # noqa: E402
 from pullwarden.config import Repo  # noqa: E402
 from pullwarden.engines import Result  # noqa: E402
 from pullwarden.publish import Outcome, publish  # noqa: E402
@@ -64,8 +65,10 @@ class FakeGh(unittest.TestCase):
         os.environ.update(PATH=bindir + os.pathsep + os.environ["PATH"], GH_LOG=self.log,
                           XDG_STATE_HOME=os.path.join(self.tmp, "state"), XDG_CACHE_HOME=os.path.join(self.tmp, "cache"))
         open(self.log, "w").close()
+        self.delays, github.RETRY_DELAYS = github.RETRY_DELAYS, (0, 0, 0, 0)  # упавшее чтение повторяется без пауз
 
     def tearDown(self):
+        github.RETRY_DELAYS = self.delays
         os.environ.clear()
         os.environ.update(self.old)
 
@@ -75,6 +78,62 @@ class FakeGh(unittest.TestCase):
 
     def posts(self):
         return [(c["args"][c["args"].index("-X") + 2], c["payload"]) for c in self.calls() if "-X" in c["args"]]
+
+
+class GhRetryTest(unittest.TestCase):
+    """После сна Mac прогон стартует раньше сети: в прогоне чтение ждёт её, запись не повторяется (дубль комментария)."""
+    RESET = (1, 'Post "https://api.github.com/graphql": read tcp 192.168.1.2:53288->140.82.121.6:443: read: connection reset by peer')
+
+    def setUp(self):
+        from unittest import mock
+        self.answers, self.calls, self.slept = [], [], []
+
+        def run(cmd, **k):
+            self.calls.append(cmd)
+            code, text = self.answers.pop(0)
+            return subprocess.CompletedProcess(cmd, code, text if code == 0 else "", "" if code == 0 else text)
+        self.enterContext(mock.patch.object(github.subprocess, "run", run))
+        self.enterContext(mock.patch.object(github.time, "sleep", self.slept.append))
+        self.enterContext(mock.patch.object(github, "patient", True))
+
+    def test_read_waits_for_network(self):
+        self.answers = [self.RESET, (1, "dial tcp: lookup api.github.com: no such host"), (0, "ok")]
+        self.assertEqual(github.gh("api", "user", read=True), "ok")
+        self.assertEqual(self.slept, list(github.RETRY_DELAYS[:2]))
+
+    def test_read_gives_up_after_all_delays(self):
+        self.answers = [self.RESET] * (len(github.RETRY_DELAYS) + 1)
+        with self.assertRaises(github.GhError):
+            github.gh("api", "user", read=True)
+        self.assertEqual(self.slept, list(github.RETRY_DELAYS))
+
+    def test_no_retry_for_writes_real_errors_and_outside_run(self):
+        def outside_run():
+            github.patient = False  # меню и `prs`: человек повторит сам
+            return github.gh("api", "user", read=True)
+        for answer, call in ((self.RESET, lambda: github.gh("api", "-X", "POST", "repos/o/r/issues/7/comments")),
+                             (self.RESET, lambda: github.graphql("mutation { x }")),
+                             ((1, "HTTP 404: Not Found"), lambda: github.gh("api", "user", read=True)),
+                             (self.RESET, outside_run)):
+            self.answers, self.calls = [answer], []
+            with self.assertRaises(github.GhError):
+                call()
+            self.assertEqual(len(self.calls), 1, self.calls)
+        self.assertEqual(self.slept, [])
+
+    def test_graphql_query_is_read(self):
+        self.answers = [self.RESET, (0, '{"data": {"x": 1}}')]
+        self.assertEqual(github.graphql("query { x }"), {"x": 1})
+        self.assertEqual(len(self.slept), 1)
+
+    def test_run_start_waits_for_network(self):
+        github.patient = False
+        self.answers = [self.RESET, self.RESET, (0, "me")]
+        github.wait_online()
+        self.assertEqual((len(self.slept), github.patient), (2, True))  # и дальше в прогоне чтения повторяются
+        self.answers = [(1, "To get started with GitHub CLI, please run:  gh auth login")]
+        github.wait_online()  # не вошёл — не ждём: скажет preflight
+        self.assertEqual(len(self.slept), 2)
 
 
 REPO = Repo(name="o/r", path=tempfile.gettempdir(), labels_on_blockers="Есть доработки", labels_on_merge_ok="Готово",
