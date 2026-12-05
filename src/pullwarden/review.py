@@ -144,7 +144,7 @@ DATA = ".pullwarden-pr"  # данные PR в worktree: модель читае�
 
 def _gh_json(*args) -> object:
     try:
-        return json.loads(github.gh(*args) or "null")
+        return json.loads(github.gh(*args, read=True) or "null")
     except (github.GhError, ValueError) as e:
         return {"pullwarden_error": str(e)}
 
@@ -198,7 +198,7 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str) -> dict:
         m = re.search(r"/actions/runs/(\d+)", chk.get("detailsUrl") or "")
         if chk.get("conclusion") == "FAILURE" and m:
             try:
-                logs.append(f"=== {chk.get('name')} ({m.group(1)}) ===\n" + github.gh("run", "view", m.group(1), "--repo", repo.name, "--log-failed")[-60000:])
+                logs.append(f"=== {chk.get('name')} ({m.group(1)}) ===\n" + github.gh("run", "view", m.group(1), "--repo", repo.name, "--log-failed", read=True)[-60000:])
             except github.GhError as e:
                 logs.append(_t("=== {}: лог не получен: {}", chk.get('name'), e))
     (data / "ci-failed.log").write_text("\n\n".join(logs) or _t("упавших проверок с логами нет\n"), encoding="utf-8")

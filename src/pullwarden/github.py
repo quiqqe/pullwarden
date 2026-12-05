@@ -5,27 +5,46 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
+from .i18n import _t
+from .util import progress
+
 MARKER = "<!-- pullwarden -->"
+# сбой сети, а не ответ GitHub по существу. Сбои сервера модели — свой список, engines.TRANSIENT: там есть rate limit,
+# которого у чтений gh не бывает
+TRANSIENT = re.compile(r"connection reset|connection refused|timed? ?out|unexpected EOF|no such host|network is unreachable"
+                       r"|TLS handshake|error connecting|HTTP 50[234]", re.I)
+RETRY_DELAYS = (5, 15, 30, 60)  # всего около двух минут: столько обычно поднимается Wi-Fi или VPN после сна
+patient = False  # включает wait_online в начале прогона; в меню и `prs` человек повторит сам, а не ждёт минутами
 
 
 class GhError(RuntimeError):
     pass
 
 
-def gh(*args: str, input: str | None = None) -> str:
-    r = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", input=input, start_new_session=True)
-    if r.returncode != 0:
-        raise GhError(f"gh {' '.join(args[:3])}: {(r.stderr or r.stdout).strip()[:300]}")
-    return r.stdout
+def gh(*args: str, input: str | None = None, read: bool = False) -> str:
+    """read=True — только чтение: в прогоне при сбое сети повторяется. Запись не повторяется никогда: ответ мог
+    потеряться после того, как GitHub её принял, и повтор создал бы дубль комментария."""
+    delays = RETRY_DELAYS if read and patient else ()
+    for delay in (*delays, None):
+        r = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", input=input,
+                           start_new_session=True)
+        if r.returncode == 0:
+            return r.stdout
+        error = (r.stderr or r.stdout).strip()
+        if delay is None or not TRANSIENT.search(error):
+            raise GhError(f"gh {' '.join(args[:3])}: {error[:300]}")
+        progress(_t("сеть недоступна ({}), повтор через {} с", error[:120], delay))
+        time.sleep(delay)
 
 
 def graphql(query: str, **variables) -> dict:
     args = ["api", "graphql", "-f", f"query={query}"]
     for k, v in variables.items():
         args += ["-F" if isinstance(v, int) else "-f", f"{k}={v}"]
-    return json.loads(gh(*args))["data"]
+    return json.loads(gh(*args, read=not query.lstrip().startswith("mutation")))["data"]
 
 
 def post_json(path: str, payload: dict, jq: str = ".html_url") -> str:
@@ -38,8 +57,20 @@ def post_json(path: str, payload: dict, jq: str = ".html_url") -> str:
         os.unlink(f.name)
 
 
+def wait_online() -> None:
+    """Начало прогона: дождаться сети и дальше повторять упавшие чтения. Время, проспанное Mac, launchd догоняет сразу
+    при пробуждении, раньше Wi-Fi и VPN; без ожидания падали бы и git fetch, и preflight («gh не авторизован»).
+    Нет gh, нет входа или сеть так и не поднялась — дальше без ожидания: что не так, скажет preflight."""
+    global patient
+    patient = True
+    try:
+        gh("api", "user", "--jq", ".login", read=True)
+    except (GhError, OSError):
+        pass
+
+
 def me() -> str:
-    return gh("api", "user", "--jq", ".login").strip()
+    return gh("api", "user", "--jq", ".login", read=True).strip()
 
 
 FIELDS = """number title isDraft updatedAt createdAt headRefOid headRefName baseRefOid baseRefName additions deletions
@@ -85,7 +116,7 @@ def open_prs(repo: str, label: str, cache_dir: Path) -> list[dict]:
 
 def diff_lines(repo: str, n: int) -> dict[str, dict[int, int]]:
     """{файл: {строка версии ветки: номер хунка}} — строки, на которые GitHub принимает комментарий."""
-    out = gh("api", f"repos/{repo}/pulls/{n}/files", "--paginate", "--jq", ".[] | {filename, patch}")
+    out = gh("api", f"repos/{repo}/pulls/{n}/files", "--paginate", "--jq", ".[] | {filename, patch}", read=True)
     files = {}
     for row in out.splitlines():
         f = json.loads(row)
@@ -102,7 +133,7 @@ def diff_lines(repo: str, n: int) -> dict[str, dict[int, int]]:
 
 
 def head(repo: str, n: int) -> str:
-    return gh("pr", "view", str(n), "--repo", repo, "--json", "headRefOid", "--jq", ".headRefOid").strip()
+    return gh("pr", "view", str(n), "--repo", repo, "--json", "headRefOid", "--jq", ".headRefOid", read=True).strip()
 
 
 THREADS = """query($owner: String!, $name: String!, $n: Int!%s) { repository(owner: $owner, name: $name) {
@@ -130,11 +161,11 @@ def changed_between(repo: str, old: str, new: str) -> set[str] | None:
     """Файлы, изменённые между двумя версиями ветки. None — сказать нельзя: историю переписали или список обрезан
     (GitHub отдаёт не больше 300 файлов)."""
     data = json.loads(gh("api", f"repos/{repo}/compare/{old}...{new}", "--jq",
-                         "{status, files: [.files[]? | .filename, (.previous_filename // empty)], n: (.files | length)}"))
+                         "{status, files: [.files[]? | .filename, (.previous_filename // empty)], n: (.files | length)}", read=True))
     if data["status"] not in ("ahead", "identical") or data["n"] >= 300:
         return None
     return set(data["files"])
 
 
 def labels(repo: str, n: int) -> set[str]:
-    return set(gh("pr", "view", str(n), "--repo", repo, "--json", "labels", "--jq", ".labels[].name").split("\n")) - {""}
+    return set(gh("pr", "view", str(n), "--repo", repo, "--json", "labels", "--jq", ".labels[].name", read=True).split("\n")) - {""}

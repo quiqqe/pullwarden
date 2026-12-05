@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pullwarden import config, engines, morning, preflight, results, review, util  # noqa: E402
+from pullwarden import config, engines, github, morning, preflight, results, review, util  # noqa: E402
 from pullwarden.engines import Mcp, Mode, Policy, Result  # noqa: E402
 
 
@@ -203,13 +203,13 @@ class PreflightTest(unittest.TestCase):
         c = cfg_with('[tracker]\nkind = "mcp"\nurl = "https://j/mcp"\nread_tools = ["s"]\nprompt_file = "/nope.md"\n'
                      'token_cmd = ["/nope/secret"]\n')
         c.repos[0].path = "/nonexistent/clone"
-        old = os.environ["PATH"]
+        old, patient = os.environ["PATH"], github.patient
         os.environ["PATH"] = "/nonexistent"
         try:
             with self.assertRaises(RuntimeError) as e:
-                preflight.require("morning", c, c.repos)
+                preflight.require("morning", c, c.repos)  # без gh ожидание сети не задерживает отчёт о нехватке
         finally:
-            os.environ["PATH"] = old
+            os.environ["PATH"], github.patient = old, patient
         msg = str(e.exception)
         for part in ("нет `git`", "нет `gh`", "нет каталога", "движок claude", "нет `npx`", "команда токена", "нет файла prompt_file"):
             self.assertIn(part, msg)

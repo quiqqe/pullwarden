@@ -6,7 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import engines
+from . import engines, github
 from .config import Config, Repo
 from .i18n import _t
 
@@ -129,6 +129,7 @@ def need(cmd: str, cfg: Config, repos: list[Repo]) -> list[Check]:
 
 
 def require(cmd: str, cfg: Config, repos: list[Repo]) -> None:
+    github.wait_online()
     bad = [c for c in need(cmd, cfg, repos) if not c.ok]
     if bad:
         raise RuntimeError(_t("не хватает окружения:\n") + "\n".join(f"  - {c.what}: {c.hint}" for c in bad))
