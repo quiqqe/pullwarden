@@ -29,7 +29,8 @@ def gh(*args: str, input: str | None = None, read: bool = False) -> str:
     потеряться после того, как GitHub её принял, и повтор создал бы дубль комментария."""
     delays = RETRY_DELAYS if read and patient else ()
     for delay in (*delays, None):
-        r = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", input=input,
+        # без input — пустой stdin, а не терминал человека: параллельные gh не должны трогать его режим
+        r = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", input=input or "",
                            start_new_session=True)
         if r.returncode == 0:
             return r.stdout

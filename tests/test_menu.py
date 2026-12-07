@@ -414,21 +414,43 @@ class PickedRunTest(unittest.TestCase):
     def test_picked_runs_open_report(self):
         """Выборочные запуски из меню открывают отчёт сами, как полный прогон."""
         from unittest import mock
-        from pullwarden import config, github
-        repo = config.Repo(name="o/r", path="/tmp")
-        cfg = config.Config(repos=[repo], schedule=config.Schedule(), path=Path("/tmp/c.toml"))
+        repo = menu.config.Repo(name="o/r", path="/tmp")
+        cfg = menu.config.Config(repos=[repo], schedule=menu.config.Schedule(), path=Path("/tmp/c.toml"))
         for action, want in (("pick-review", ["review"]), ("pick-fix", ["fix"]), ("pick-fix-dry", ["fix", "--dry"])):
             with mock.patch.object(menu.curses, "wrapper", side_effect=[action, repo, [5], None]), \
                     mock.patch.object(menu.config, "load", return_value=cfg), \
                     mock.patch.object(menu.config, "config_path", return_value=Path("/tmp")), \
-                    mock.patch.object(github, "open_prs", return_value=[{"isDraft": False}]), \
-                    mock.patch.object(github, "me", return_value="me"), \
+                    mock.patch.object(menu.github, "open_prs", return_value=[{"isDraft": False}]), \
+                    mock.patch.object(menu.github, "me", return_value="me"), \
                     mock.patch("builtins.input"), mock.patch.object(menu, "wait_child") as run:
                 menu.main()
             args = run.call_args[0][0]
             self.assertIn("--open", args, action)
             for x in want:
                 self.assertIn(x, args)
+
+    def test_terminal_left_raw_by_run_is_restored_before_enter(self):
+        """Прогон (например, параллельные gh) оставил терминал в сыром режиме: к ожиданию Enter режим возвращён,
+        иначе Enter и Ctrl+C не работают и меню висит."""
+        import tty
+        from unittest import mock
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        stdin = os.fdopen(slave, "r")
+        self.addCleanup(stdin.close)
+        repo = menu.config.Repo(name="o/r", path="/tmp")
+        cfg = menu.config.Config(repos=[repo], schedule=menu.config.Schedule(), path=Path("/tmp/c.toml"))
+        seen = []
+        with mock.patch.object(menu.sys, "stdin", stdin), \
+                mock.patch.object(menu.curses, "wrapper", side_effect=["pick-review", repo, [5], None]), \
+                mock.patch.object(menu.config, "load", return_value=cfg), \
+                mock.patch.object(menu.config, "config_path", return_value=Path("/tmp")), \
+                mock.patch.object(menu.github, "open_prs", return_value=[{"isDraft": False}]), \
+                mock.patch.object(menu.github, "me", return_value="me"), \
+                mock.patch.object(menu, "wait_child", side_effect=lambda args: tty.setraw(slave)), \
+                mock.patch("builtins.input", side_effect=lambda *a: seen.append(termios.tcgetattr(slave)[3])):
+            menu.main()
+        self.assertTrue(seen and seen[0] & termios.ICANON and seen[0] & termios.ISIG)
 
 
 if __name__ == "__main__":

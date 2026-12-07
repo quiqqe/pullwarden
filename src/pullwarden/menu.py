@@ -13,6 +13,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    import termios
+except ImportError:  # Windows
+    termios = None
+
 from . import config, github, hostenv, settings
 from . import i18n
 from .i18n import _t
@@ -582,8 +587,17 @@ def wait_child(args: list[str]) -> int:
             continue
 
 
+def pause(state: list | None) -> None:
+    """Дочерние процессы прогона могут оставить терминал в сыром режиме (без эха, Enter и Ctrl+C): возвращаем тот,
+    что был при запуске меню, иначе ожидание Enter зависает навсегда."""
+    if state is not None:
+        termios.tcsetattr(sys.stdin, termios.TCSADRAIN, state)
+    input(_t("\nEnter — вернуться в меню"))
+
+
 def main() -> int:
     from .review import state_dir
+    tty = termios.tcgetattr(sys.stdin) if termios and sys.stdin.isatty() else None
     path = config.config_path()
     if not path.exists():  # первый запуск: язык, затем конфиг без репозиториев — дальше всё настраивается здесь же
         code = curses.wrapper(choose_language)
@@ -607,7 +621,7 @@ def main() -> int:
             repo = curses.wrapper(choose_repo, cfg)
             if repo is None:
                 print(_t("репозиториев нет") if not cfg.repos else _t("не выбран"))
-                input(_t("\nEnter — вернуться в меню"))
+                pause(tty)
                 continue
             print(_t("загружаю PR…"), file=sys.stderr)
             try:
@@ -616,7 +630,7 @@ def main() -> int:
                 me = github.me()
             except github.GhError as e:
                 print(_t("не удалось получить PR: {}", e))
-                input(_t("\nEnter — вернуться в меню"))
+                pause(tty)
                 continue
             picked = curses.wrapper(pick_prs, repo, nodes, me) if nodes else []
             if not picked:
@@ -625,4 +639,4 @@ def main() -> int:
                 cmd = "review" if action == "pick-review" else "fix"
                 wait_child([cmd, "--repo", repo.name, "--open", "--prs", ",".join(map(str, picked))]
                            + (["--dry"] if action == "pick-fix-dry" else []))
-        input(_t("\nEnter — вернуться в меню"))
+        pause(tty)
