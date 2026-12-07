@@ -37,7 +37,7 @@ class PrLock:
 
 def sh(*cmd, cwd=None, check=False, inp=None):
     # своя сессия: Ctrl+C в терминале не прерывает git push и gh на полпути
-    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", input=inp, start_new_session=True)
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", input=inp or "", start_new_session=True)
     if check and r.returncode != 0:
         raise RuntimeError(f"{' '.join(map(str, cmd[:4]))}: {(r.stderr or r.stdout).strip()[:300]}")
     return r
