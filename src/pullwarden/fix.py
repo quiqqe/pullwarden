@@ -6,8 +6,9 @@
 — git только с явными --git-dir/--work-tree, хуки и fsmonitor выключены: подменённый .git или хук из ветки не сработает;
 — симлинки ветки за пределы worktree — PR пропускается; head сверяется до модели; обновили ветку за прогон —
   правки переносятся на новую версию, если она не меняет те же файлы; иначе и при закрытом PR ничего не публикуется;
-— «fixed» без правки в строках треда превращается в вопрос; закрываются только сверенные треды;
-— правка файла без fixed-треда, добавленное подавление линтера, провал проверок — ничего не коммитится и не публикуется;
+— «fixed» без правки в строках треда (или в строках и файлах, названных в замечании) превращается в вопрос;
+  закрываются только сверенные треды;
+— правка файла, не названного ни одним fixed-тредом и ответом на него, добавленное подавление линтера, провал проверок — ничего не коммитится и не публикуется;
 — с посторонними файлами проверки не запускаются: имя файла от модели не станет опцией инструмента;
 — отклонённый пуш оставляет worktree с коммитом, следующий запуск этот PR пропускает: работа не теряется.
 """
@@ -92,9 +93,18 @@ def label(t: dict) -> str:
     return f"{t['path']}:{t['line']}" if t["line"] else t["path"]
 
 
+def named(touched: set[str], text: str) -> set[str]:
+    """Изменённые файлы, имя которых стоит в тексте отдельным словом: a.py не находится в data.py и a.pyc."""
+    return {f for f in touched if re.search(rf"(?<![\w.]){re.escape(os.path.basename(f))}(?!\w)", text)}
+
+
+def thread_text(t: dict) -> str:
+    return "\n".join(c["body"] for c in t["comments"])
+
+
 def files_of(t: dict, text: str, touched: set[str]) -> set[str]:
-    """Файлы, к которым относится решение: файл треда, а у замечания без места — изменённые файлы, названные в ответе."""
-    return {t["path"]} if t["path"] else {f for f in touched if os.path.basename(f) in text}
+    """Файлы, к которым относится решение: файл треда и изменённые файлы, названные в ответе агента."""
+    return ({t["path"]} if t["path"] else set()) | named(touched, text)
 
 
 def extra(repo: Repo) -> str:
@@ -132,8 +142,19 @@ def hunks(ctx, path: str) -> list[set[int]]:
     return out
 
 
+# строки, которые замечание называет в тексте: «строки 32–43», «line 61», `путь:54-58`, #L17-L20
+LINES = re.compile(r"(?:строк\w*\s*|lines?\s*|\.\w+:|#L)(\d+)(?:\s*[-–—]\s*L?(\d+))?", re.I)
+MAX_SPAN = 500  # длиннее — не место правки, а случайное число из текста
+
+
 def window(t: dict) -> set[int]:
-    return set(range((t["start_line"] or t["line"]) - 3, t["line"] + 4))
+    """Строки треда ±3 и строки, названные в его тексте: ревьюер часто ставит тред на последствие, а чинить просит в другом месте."""
+    spans = [(t["start_line"] or t["line"], t["line"])]
+    for a, b in LINES.findall(thread_text(t)):
+        a, b = int(a), int(b or a)
+        if b - a < MAX_SPAN:
+            spans.append((a, b))
+    return {n for a, b in spans for n in range(a - 3, b + 4)}
 
 
 def checkable(ctx, t: dict) -> bool:
@@ -235,13 +256,18 @@ def review_decisions(ctx, known, decisions, touched) -> set[str]:
                 decisions[k] = ("question", _t("Агент счёл замечание исправленным, но изменённых под него файлов не назвал, проверь вручную. "
                                                "Пояснение агента: {}", txt.strip()))
             continue
+        # замечание само указало на другой файл и агент его исправил: это и есть правка под тред
+        if (named(touched, thread_text(t)) & named(touched, txt)) - {t["path"]}:
+            resolve.add(k)
+            continue
         if not checkable(ctx, t):
             # outdated, на весь файл или на удалённые строки: строки не сверить — отвечаем, но не закрываем
             if t["path"] not in touched and not t["outdated"]:
                 decisions[k] = ("question", _t("Агент счёл замечание исправленным, но файл `{}` не изменён, проверь вручную. Пояснение "
                                                "агента: {}", t['path'], txt.strip()))
             continue
-        if t["path"] not in touched or not any(h & window(t) for h in hunks(ctx, t["path"])):
+        w = window(t)
+        if t["path"] not in touched or all(w.isdisjoint(h) for h in hunks(ctx, t["path"])):
             where = _t("файл не изменён") if t["path"] not in touched else _t("правка не в строках треда")
             decisions[k] = ("question", _t("Агент счёл замечание исправленным, но {} (`{}:{}`), проверь вручную. Пояснение агента: "
                                            "{}", where, t['path'], t['line'], txt.strip()))

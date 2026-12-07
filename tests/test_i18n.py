@@ -24,7 +24,7 @@ from pullwarden.config import Repo  # noqa: E402
 CYR = re.compile("[а-яёА-ЯЁ]")
 SRC = ROOT / "src" / "pullwarden"
 # не тексты для человека: раскладка клавиатуры, узнавание своих ответов, названия разделов промпта, сам выбор языка
-ALLOWED = {"RU", "PREFIXES", "SECTIONS", "UI", "LANGS"}
+ALLOWED = {"RU", "PREFIXES", "SECTIONS", "UI", "LANGS", "LINES"}
 PR = {"number": 7, "title": "t", "headRefOid": "a" * 40, "headRefName": "b", "additions": 9000, "deletions": 1}
 
 

@@ -142,6 +142,8 @@ What is wrong.
   🔵 **Suggestion**), the origin without brackets and the Pullwarden signature. For "existed before, PR
   touches it" say in one phrase what the PR changed on this line and why the problem remained.
 - Range: `path:53-58`; if the lines are in diff.patch, both in one hunk. A line is its number in the PRSHA version.
+  Put the block on the lines to change, not where the consequence shows. If the fix needs other places too, name them in
+  the text as `path:32-43`: the fix is checked against them.
 - One finding in several places: a block on the first place, list the other lines in the text.
 - If the fix exactly replaces the commented lines (up to ~10 lines) and nothing else, add after "Fix" a ```suggestion block with
   the complete new lines and the same indentation; for suggestions it is required. If unsure of the exact text, or the
