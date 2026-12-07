@@ -38,6 +38,8 @@ ALL = {
     "T5": th("T5", ["можно ли так"]), "T6": th("T6", ["поправь php"], path="x.php", line=2),
     "T7": th("T7", ["старое"], outdated=True), "T8": th("T8", ["про весь файл"], line=None),
     "T9": th("T9", ["удалённая строка"], side="LEFT"), "T11": th("T11", ["поправь"], path="док.txt"),
+    "T12": th("T12", ["последствие тут, **Починить:** убрать строки 19–20"]), "T13": th("T13", ["чинить в other.txt"]),
+    "T14": th("T14", ["исправь тут"]),
     "F1": th("F1", ["<!-- pullwarden -->\n`a.txt:1`\n\nhttps://github.com/o/r/blob/%s/a.txt#L1\n\nтип" % os.environ.get("HEAD_SHA")], kind="FILE"),
     "F20": th("F20", ["<!-- pullwarden -->\n`a.txt:20`\n\nhttps://github.com/o/r/blob/%s/a.txt#L17-L20\n\nтип" % os.environ.get("HEAD_SHA")], kind="FILE"),
     "F0": th("F0", ["про файл целиком"], kind="FILE"),
@@ -99,6 +101,8 @@ class FakeEngine:
             pass
         elif m == "farline":
             (wt / "a.txt").write_text("".join(f"l{i}\n" for i in range(1, 20)) + "changed\n")
+        elif m == "othernamed":
+            (wt / "other.txt").write_text("x\n")
         elif m == "cyr":
             (wt / "док.txt").write_text("исправлено\n")
         else:
@@ -127,6 +131,8 @@ class FakeEngine:
                 "<<<THREAD F1 fixed>>>\nтип\n<<<END>>>\n<<<THREAD F20 fixed>>>\nтип\n<<<END>>>\n<<<THREAD F0 fixed>>>\nок\n<<<END>>>\n"
                 f"<<<THREAD N1 fixed>>>\nдобавил тест в {'other.txt' if m == 'outside' else 'никуда'}\n<<<END>>>\n"
                 "<<<THREAD N2 question>>>\nCI за автором\n<<<END>>>\n"
+                "<<<THREAD T12 fixed>>>\nубрал строки\n<<<END>>>\n<<<THREAD T13 fixed>>>\nпоправил other.txt\n<<<END>>>\n"
+                "<<<THREAD T14 fixed>>>\nпоправил other.txt\n<<<END>>>\n"
                 "<<<THREAD CHUZHOY fixed>>>\nне из списка\n<<<END>>>")
         return Result(text=text, cost=0.5)
 
@@ -262,6 +268,26 @@ class FixTest(unittest.TestCase):
         self.assertIn("правка не в строках треда", report)  # fixed не подтверждён — тред не закрыт
         self.assertEqual(self.resolved(calls), [])
         self.assertEqual(self.remote_head(), self.base)  # и без подтверждённого fixed правка не коммитится
+
+    def test_edit_on_lines_named_in_comment_is_fixed(self):
+        # тред стоит на строке 1, а замечание просит чинить строки 19–20: правка там — исправление
+        calls, report = self.run_fix("farline", THREADS="T12")
+        self.assertNotEqual(self.remote_head(), self.base, report)
+        self.assertEqual(self.resolved(calls), ["T12"])
+
+    def test_edit_in_file_named_by_comment_and_answer_is_fixed(self):
+        calls, report = self.run_fix("othernamed", THREADS="T13")
+        head = self.remote_head()
+        self.assertNotEqual(head, self.base, report)
+        self.assertEqual(git("show", "--name-only", "--format=", head, cwd=self.remote), "other.txt")
+        self.assertEqual(self.resolved(calls), ["T13"])
+
+    def test_other_file_named_only_by_answer_is_not_a_fix(self):
+        # замечание про a.txt, агент правит other.txt и называет его: не исправление, правка вне тредов
+        calls, report = self.run_fix("othernamed", THREADS="T14")
+        self.assertEqual(self.remote_head(), self.base)
+        self.assertIn("файл не изменён (`a.txt:1`)", report)
+        self.assertEqual(self.resolved(calls), [])
 
     def test_outside_files_suppression_and_option_names_block(self):
         anyfile = Repo(name="o/r", path=self.clone, checks=[{"glob": "*", "cmd": self.repo.checks[0]["cmd"]}])
