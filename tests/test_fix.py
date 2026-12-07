@@ -312,6 +312,20 @@ class FixTest(unittest.TestCase):
         blob = subprocess.run(["git", "show", f"{self.remote_head()}:x.php"], cwd=self.remote, capture_output=True, env=GIT_ENV).stdout
         self.assertEqual(blob, b"<?php\r\n$a = 'BAD';\r\n$c = 1;\r\n")  # CRLF не испорчен проверкой
 
+    def test_pr_checks_block_new_breakage_only(self):
+        # проверка всего PR (например, тесты): x.php с двумя BAD — красная; до правки был один BAD
+        whole = Repo(name="o/r", path=self.clone, pr_checks=[{"cmd": self.repo.checks[0]["cmd"][:2] + ["x.php", "2"]}])
+        calls, report = self.run_fix("php_bad", repo=whole)
+        self.assertEqual(self.remote_head(), self.base)
+        self.assertIn("правка сломала проверку", report)
+        self.assertEqual(self.replies(calls), {})
+        # порог 1 — падает и до правки: поломка не её, пушим
+        red = Repo(name="o/r", path=self.clone, pr_checks=[{"cmd": self.repo.checks[0]["cmd"][:2] + ["x.php", "1"]}])
+        calls, report = self.run_fix("php_ok", repo=red)
+        self.assertIn("Запушен коммит", report)
+        blob = subprocess.run(["git", "show", f"{self.remote_head()}:x.php"], cwd=self.remote, capture_output=True, env=GIT_ENV).stdout
+        self.assertIn(b"$c = 1;", blob)  # правка возвращена в файл после прогона на версии head
+
     def test_count_mode_catches_new_errors_in_already_broken_file(self):
         # например phpcs: в файле уже есть ошибка; правка добавляет ещё одну — без count это прошло бы
         counter = os.path.join(self.tmp, "count.py")

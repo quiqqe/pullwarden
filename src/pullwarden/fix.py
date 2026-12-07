@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
 from fnmatch import fnmatch
 from pathlib import Path
@@ -229,6 +230,52 @@ def run_checks(ctx, head: str, changed: list[tuple[str, bool]], checks: list[dic
     return violations, failures
 
 
+def run_pr_checks(ctx, head: str, checks: list[dict]) -> tuple[list[str], list[str]]:
+    """(нарушения, сбои) проверок всего PR. Упала после правок — запускается на версии head: правки на это время
+    убираются из файлов (байтами, как в run_checks) и возвращаются. Падала и до правок — не нарушение."""
+    wt, violations, failures = ctx["wt"], [], []
+    for chk in checks:
+        name = " ".join(chk["cmd"][:3])
+        try:
+            now = sh(*chk["cmd"], cwd=wt)
+        except FileNotFoundError:
+            failures.append(_t("{}: не найден", chk["cmd"][0]))
+            continue
+        if now.returncode == 0:
+            continue
+        with at_head(ctx, head):
+            before = sh(*chk["cmd"], cwd=wt)
+        if before.returncode == 0:
+            violations.append(_t("{}: правка сломала проверку: {}", name, ((now.stdout or "") + (now.stderr or "")).strip()[-200:]))
+    return violations, failures
+
+
+@contextmanager
+def at_head(ctx, head: str):
+    """Файлы worktree на время — как в head: изменённые и удалённые правкой — из head, новые убраны."""
+    wt = ctx["wt"]
+    paths = [p for p in wgit(ctx, "diff", "--name-only", "-z", head, check=True).stdout.split("\0") if p]
+    paths += [p for p in wgit(ctx, "ls-files", "--others", "--exclude-standard", "-z", check=True).stdout.split("\0") if p]
+    saved = {p: Path(wt, p).read_bytes() if Path(wt, p).is_file() else None for p in paths}
+    try:
+        for p in saved:
+            old = subprocess.run(["git", f"--git-dir={ctx['gitdir']}", "show", f"{head}:{p}"], capture_output=True,
+                                 start_new_session=True)
+            if old.returncode == 0:
+                Path(wt, p).parent.mkdir(parents=True, exist_ok=True)
+                Path(wt, p).write_bytes(old.stdout)
+            else:
+                Path(wt, p).unlink(missing_ok=True)
+        yield
+    finally:
+        for p, data in saved.items():
+            if data is None:
+                Path(wt, p).unlink(missing_ok=True)
+            else:
+                Path(wt, p).parent.mkdir(parents=True, exist_ok=True)
+                Path(wt, p).write_bytes(data)
+
+
 def reply_text(status: str, text: str, sha: str) -> str:
     text = text.strip()
     if status == "fixed":
@@ -367,6 +414,9 @@ def process(res: Fix, repo: Repo, n: int, dry: bool, stamp: str) -> None:
             if not outside:
                 v, failures = run_checks(ctx, head, changed, repo.checks)
                 violations += v
+                v, f = run_pr_checks(ctx, head, repo.pr_checks)
+                violations += v
+                failures += f
         problems = violations + failures
         res.problems = problems
         if problems:

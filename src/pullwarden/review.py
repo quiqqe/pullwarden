@@ -42,15 +42,21 @@ def seen_path() -> Path:
 
 
 def load_seen() -> dict:
-    """{"owner/name#7": SHA} — какой head PR pullwarden уже проверил."""
+    """{"owner/name#7": {"head": SHA, "unread": [пути] | None}} — какой head PR pullwarden уже проверил и что не дочитал
+    (None — неизвестно: модель не сказала или запись старого формата, просто SHA)."""
     try:
-        return json.loads(seen_path().read_text(encoding="utf-8"))
+        raw = json.loads(seen_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return {k: v if isinstance(v, dict) else {"head": v, "unread": None} for k, v in raw.items()}
 
 
 def mark_seen(done: dict) -> None:
     util.write_json(seen_path(), load_seen() | done)
+
+
+def seen_head(seen: dict, key: str) -> str:
+    return seen.get(key, {}).get("head", "")
 
 
 def candidates(repo: Repo, nodes: list[dict], me: str, seen: dict | None = None) -> tuple[list[dict], list[Skipped]]:
@@ -82,7 +88,7 @@ def skip_reason(repo: Repo, p: dict, me: str, seen: dict) -> Skipped | None:
         return Skipped(repo.name, n, "draft", f"#{n} draft")
     if labels & set(repo.skip_labels):
         return Skipped(repo.name, n, "label", _t("#{} лейбл {}", n, ', '.join(sorted(labels & set(repo.skip_labels)))))
-    if seen.get(f"{repo.name}#{n}") == p["headRefOid"]:
+    if seen_head(seen, f"{repo.name}#{n}") == p["headRefOid"]:
         return Skipped(repo.name, n, "already_reviewed", _t("#{} head {} уже проверен", n, p['headRefOid'][:7]))
     if f"{repo.name}#{n}" not in seen and reviewed and committed <= reviewed:
         return Skipped(repo.name, n, "no_new_commits", _t("#{} без новых коммитов с ревью {}", n, reviewed[:10]))
@@ -120,21 +126,34 @@ def subagents_note(repo: Repo, agents: list[str]) -> str:
 
 
 def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents: list[str] | None = None) -> str:
+    info = info or {}
     rules = ", ".join(f"`{r}`" for r in repo.rules) or _t("файлов правил не указано — опирайся на общепринятые практики")
     labels = {"❌": repo.labels_on_blockers, "✅": repo.labels_on_merge_ok}
     label_note = (_t("Лейбл-статус: ") + "; ".join(_t("вердикт {} → строка `<<<LABEL {}: {}>>>`", v, pr['number'], name)
                                                for v, name in labels.items() if name) + _t("; иначе строку LABEL не выводи.")
                   if any(labels.values()) else _t("Лейблы в этом репозитории не задаются — блоки LABEL не выводи."))
-    size = (info or {}).get("size") or (pr.get("additions") or 0) + (pr.get("deletions") or 0)
+    size = info.get("size") or (pr.get("additions") or 0) + (pr.get("deletions") or 0)
     big = size > repo.big_pr_lines
-    big_note = (_t("\nPR большой ({} строк при пороге {}): не читай диф целиком сразу — иди по файлам, "
-                   "начиная с миграций, контроллеров, сервисов и моделей. В отчёте и в подписи COMMENT "
-                   "обязательно отметь «большой PR, прочитан частично» и что именно прочитано.\n", size, repo.big_pr_lines)) if big else ""
+    big_note = _t("\nPR большой ({} строк): diff.patch и длинные файлы читай частями (offset и limit), но до конца — "
+                  "ничего не пропускай. Что не успел прочитать, перечисли в COVERAGE.\n", size) if big else ""
+    prev = info.get("prev", "")
+    delta_note = _t("\n## Повторное ревью\n\nЭтот PR уже проверялся на PRSHA `{}`, его находки — в comments.json. Весь PR "
+                    "заново не перепроверяй, проверь:\n"
+                    "1. `.pullwarden-pr/delta.patch` — изменения файлов PR с `{}` до PRSHA — целиком, вместе с вызывающими, "
+                    "наследниками и реализациями изменённых функций, методов, классов и констант.\n"
+                    "2. `.pullwarden-pr/upstream.txt` — файлы вне PR, изменённые с `{}` (в ветку влили базу). Код PR, который на "
+                    "них опирается (наследует, вызывает, реализует, переопределяет), проверь на совместимость с их новой "
+                    "версией.\n"
+                    "3. `.pullwarden-pr/unread.txt` — что прошлое ревью не дочитало: прочитай и проверь, как в первый раз.\n"
+                    "4. Открытые находки с `{}` в comments.json — исправлены ли; исправленные не повторяй.\n"
+                    "diff.patch и base/ — для справки. Если всё же заметишь ошибку в остальном коде PR, к пометке "
+                    "происхождения добавь «пропущено в прошлом ревью».\n", prev[:10], prev[:10], prev[:10], repo.marker) if prev else ""
     text = i18n.prompt("review").format(
         pr=pr["number"], title=pr["title"], repo=repo.name, head=pr["headRefOid"], head_ref=pr["headRefName"],
         marker=repo.marker, rules=rules, skills=skills.section(repo.skills) + subagents_note(repo, agents or []),
         date=datetime.now().strftime("%Y-%m-%d"),
-        label_note=label_note, big_note=big_note, checked=_t("прочитан частично (большой PR)") if big else _t("полностью"),
+        label_note=label_note, big_note=big_note + delta_note,
+        checked=_t("изменения с {}", prev[:10]) if prev else _t("полностью"),
         questions=_t(", вопросы к {}", me) if me else "")
     return _custom(text, repo) if repo.review_prompt or repo.review_extra else text
 
@@ -156,10 +175,13 @@ def _line_comments(repo: Repo, n: int) -> object:
         return {"pullwarden_error": str(e)}
 
 
-def prepare(repo: Repo, pr: dict, wt: str, ref: str) -> dict:
+def prepare(repo: Repo, pr: dict, wt: str, ref: str, prev: dict | None = None) -> dict:
     """Worktree на версии PR и всё, что ревью раньше добывало командами, — файлами в .pullwarden-pr/.
 
-    Правила репозитория — из базы, а не из ветки: PR не должен ослаблять правила собственного ревью."""
+    Правила репозитория — из базы, а не из ветки: PR не должен ослаблять правила собственного ревью.
+
+    prev — запись прошлого ревью этого PR (load_seen). Если её head — предок нынешнего и модель тогда вывела COVERAGE,
+    ревью идёт по дельте: delta.patch, upstream.txt, unread.txt и ["prev"] в ответе. Иначе — полное."""
     n, base_ref = pr["number"], f"{ref}-base"
     ctx = gitws.checkout(repo, n, pr["headRefName"], ref, wt,
                          extra_fetch=(f"+refs/heads/{pr['baseRefName']}:{base_ref}",))
@@ -170,12 +192,12 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str) -> dict:
     (data / "rules").mkdir()
     diff = gitws.wgit(ctx, "diff", *gitws.DIFF, f"{mb}..{head}").stdout
     (data / "diff.patch").write_text(diff, encoding="utf-8")
-    for path in gitws.wgit(ctx, "diff", "--name-only", "-z", f"{mb}..{head}").stdout.split("\0"):
-        if path:
-            old = subprocess.run(["git", f"--git-dir={ctx['gitdir']}", "show", f"{mb}:{path}"], capture_output=True)
-            if old.returncode == 0:  # файла не было — значит, он новый, «было до PR» для него не бывает
-                (data / "base" / path).parent.mkdir(parents=True, exist_ok=True)
-                (data / "base" / path).write_bytes(old.stdout)
+    files = [p for p in gitws.wgit(ctx, "diff", "--name-only", "-z", f"{mb}..{head}").stdout.split("\0") if p]
+    for path in files:
+        old = subprocess.run(["git", f"--git-dir={ctx['gitdir']}", "show", f"{mb}:{path}"], capture_output=True)
+        if old.returncode == 0:  # файла не было — значит, он новый, «было до PR» для него не бывает
+            (data / "base" / path).parent.mkdir(parents=True, exist_ok=True)
+            (data / "base" / path).write_bytes(old.stdout)
     for rule in repo.rules:
         body = subprocess.run(["git", f"--git-dir={ctx['gitdir']}", "show", f"{base}:{rule}"], capture_output=True)
         if body.returncode == 0:
@@ -205,7 +227,19 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str) -> dict:
     merge = gitws.wgit(ctx, "merge-tree", "--write-tree", "--name-only", base, head)
     (data / "conflicts.txt").write_text((_t("конфликтов нет\n") if merge.returncode == 0 else _t("КОНФЛИКТЫ с базой:\n") + merge.stdout),
                                         encoding="utf-8")
-    return {"base": base, "mb": mb, "size": (pr.get("additions") or 0) + (pr.get("deletions") or 0)}
+    result = {"base": base, "mb": mb, "size": (pr.get("additions") or 0) + (pr.get("deletions") or 0)}
+    old, unread = (prev or {}).get("head", ""), (prev or {}).get("unread")
+    if old and old != head and unread is not None and files \
+            and gitws.wgit(ctx, "merge-base", "--is-ancestor", old, head).returncode == 0:
+        # история не переписана: проверено всё до old, кроме unread; переписана (force push) — полное ревью
+        delta = gitws.wgit(ctx, "--literal-pathspecs", "diff", *gitws.DIFF, f"{old}..{head}", "--", *files, check=True).stdout
+        moved = {p for p in gitws.wgit(ctx, "diff", "--name-only", "-z", f"{old}..{head}", check=True).stdout.split("\0") if p}
+        (data / "delta.patch").write_text(delta, encoding="utf-8")
+        upstream = sorted(moved - set(files))
+        (data / "upstream.txt").write_text("\n".join(upstream) + "\n" if upstream else _t("нет\n"), encoding="utf-8")
+        (data / "unread.txt").write_text("\n".join(unread) + "\n" if unread else _t("нет\n"), encoding="utf-8")
+        result["prev"] = old
+    return result
 
 
 def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
@@ -226,7 +260,8 @@ def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
     return lines
 
 
-def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> Review:
+def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: dict | None = None) -> Review:
+    """prev — запись прошлого ревью этого PR из load_seen: по ней prepare решает, полное ревью или по дельте."""
     n = pr["number"]
     raw = state_dir("reports") / f"{stamp}-{repo.name.replace('/', '_')}-{n}.jsonl"
     raw.parent.mkdir(parents=True, exist_ok=True)
@@ -238,7 +273,7 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> Rev
     if os.path.exists(wt):
         gitws.remove(repo, wt, ref)  # от прогона, убитого посреди ревью: там только данные, правок в нём не бывает
     try:
-        info = prepare(repo, pr, wt, ref)
+        info = prepare(repo, pr, wt, ref, prev)
         dirs, mcp, agents, problems = hostenv.for_run(repo)
         res = engines.run_retry(engines.get(repo.engine), prompt(repo, pr, info, me, agents),
                                 Policy(Mode.REVIEW, wt, host=repo.host, plugins=dirs, mcp=mcp, subagents=repo.subagents),
@@ -277,6 +312,9 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "") -> Rev
         lines += ["", _t("<details><summary>Не опубликовано: {}</summary>", what), "", text.strip(), "", "</details>"]
     lines.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res.cost, raw))
     r.verdict, r._answered = verdict(parsed.text), bool(parsed.text.strip())
+    r._unread = parsed.unread.get(n)
+    if r._unread:
+        lines += ["", _t("Не дочитано ({}), следующее ревью начнёт с этого: ", len(r._unread)) + ", ".join(f"`{x}`" for x in r._unread)]
     return r
 
 
@@ -307,7 +345,7 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
     result = ReviewRun(report=state_dir("reports") / f"review-{stamp}.md")
     header: list[str] = []
     try:
-        me = github.me()
+        me, seen = github.me(), load_seen()
         jobs = []
         for repo in repos:
             if prs is not None and repo.name not in prs:
@@ -315,21 +353,20 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
             if prs is not None:
                 take, skip = github.prs_by_number(repo.name, prs[repo.name]), []
                 if if_new:
-                    seen = load_seen()
                     skip = [w for w in (skip_reason(repo, p, me, seen) for p in take) if w]
                     take = [p for p in take if p["number"] not in {w.number for w in skip}]
             else:
-                take, skip = candidates(repo, github.open_prs(repo.name, repo.label, state_dir("cache")), me)
+                take, skip = candidates(repo, github.open_prs(repo.name, repo.label, state_dir("cache")), me, seen)
             result.skipped += skip
             util.progress(_t("{}: в ревью {}, пропущено {}", repo.name, len(take), len(skip)))
             header.append(_t("- {}: в ревью {}", repo.name, ', '.join('#' + str(p['number']) for p in take) or _t("нет"))
                           + (_t("; пропущены: {}", '; '.join(w.detail for w in skip)) if skip else ""))
             jobs += [(repo, p) for p in take]
         with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
-            for r in ex.map(lambda j: review_one(j[0], j[1], dry, stamp, me), jobs):
+            for r in ex.map(lambda j: review_one(j[0], j[1], dry, stamp, me, seen.get(f"{j[0].name}#{j[1]['number']}")), jobs):
                 result.reviews.append(r)
         if not dry:  # сухой прогон ничего не опубликовал — head не считается проверенным
-            mark_seen({f"{r.repo}#{r.number}": r.head for r in result.reviews if r._answered})
+            mark_seen({f"{r.repo}#{r.number}": {"head": r.head, "unread": r._unread} for r in result.reviews if r._answered})
     except BaseException as e:
         e.partial = result  # guarded положит сделанное в JSON-итог: часть PR уже опубликована
         raise

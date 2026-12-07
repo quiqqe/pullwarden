@@ -40,7 +40,7 @@ def parse(cfg: Config, targets: list[str], repo: str = "") -> dict[str, list[int
 def listing(repo: Repo, me: str, seen: dict) -> list[dict]:
     """Открытые PR репозитория (по его лейблу) с отметкой, какой head уже проверен (seen — review.load_seen())."""
     from . import github
-    from .review import _reviewed_at, state_dir
+    from .review import _reviewed_at, seen_head, state_dir
     out = []
     for p in github.open_prs(repo.name, repo.label, state_dir("cache")):
         names = [l["name"] for l in p["labels"]["nodes"]]
@@ -49,7 +49,7 @@ def listing(repo: Repo, me: str, seen: dict) -> list[dict]:
             "author": (p.get("author") or {}).get("login") or "ghost", "draft": p["isDraft"],
             "created_at": p["createdAt"], "updated_at": p["updatedAt"], "head": p["headRefOid"], "labels": names,
             "status_label": next((x for x in names if x in repo.status_labels), ""),
-            "reviewed_at": _reviewed_at(p, me, repo.marker), "reviewed_head": seen.get(f"{repo.name}#{p['number']}", ""),
+            "reviewed_at": _reviewed_at(p, me, repo.marker), "reviewed_head": seen_head(seen, f"{repo.name}#{p['number']}"),
             "url": f"https://github.com/{repo.name}/pull/{p['number']}",
         })
     return out
