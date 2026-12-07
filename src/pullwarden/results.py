@@ -49,6 +49,7 @@ class Review:
     raw: str = ""
     _lines: list[str] = field(default_factory=list)
     _answered: bool = False  # модель выдала отчёт — head считается проверенным
+    _unread: list[str] | None = None  # что модель не дочитала; None — блока COVERAGE не было
 
     @property
     def failed(self) -> bool:

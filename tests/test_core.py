@@ -91,6 +91,12 @@ class BlocksTest(unittest.TestCase):
         self.assertEqual(p.inline, [])
         self.assertEqual(p.broken, ["INLINE 1 a.php:3", "END"])
 
+    def test_coverage_lists_unread_paths(self):
+        p = blocks.parse("отчёт\n<<<COVERAGE 5>>>\n- `a/b.php` — с 400-й строки\nc.php\n<<<END>>>\n<<<COVERAGE 6>>>\nвсё\n<<<END>>>")
+        self.assertEqual(p.unread, {5: ["a/b.php", "c.php"], 6: []})
+        self.assertEqual(p.text, "отчёт\n")  # блок не попадает в отчёт
+        self.assertEqual(blocks.parse("без блока").unread, {})  # не сказала — неизвестно, а не «всё прочитано»
+
 
 class ScheduleTest(unittest.TestCase):
     cmd = ["/usr/bin/python3", "-m", "pullwarden", "review", "--all"]

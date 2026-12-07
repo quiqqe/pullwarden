@@ -137,8 +137,8 @@ EN = {
         "{}: {} = {!r}, expected {}",
     "{}: нужен ключ {}":
         "{}: key {} is required",
-    "{}: checks[{}].cmd — нужен непустой список строк, например [\"php\", \"-l\", \"{{file}}\"]":
-        "{}: checks[{}].cmd must be a non-empty list of strings, for example [\"php\", \"-l\", \"{{file}}\"]",
+    "{}: {}[{}].cmd — нужен непустой список строк, например [\"php\", \"-l\", \"{{file}}\"]":
+        "{}: {}[{}].cmd must be a non-empty list of strings, for example [\"php\", \"-l\", \"{{file}}\"]",
     "{}: [{}] неизвестные ключи {}":
         "{}: [{}] unknown keys {}",
     "список таблиц":
@@ -743,8 +743,10 @@ EN = {
         "no rule files are set, rely on common practice",
     "Лейблы в этом репозитории не задаются — блоки LABEL не выводи.":
         "Labels are not used in this repository: do not output LABEL blocks.",
-    "\nPR большой ({} строк при пороге {}): не читай диф целиком сразу — иди по файлам, начиная с миграций, контроллеров, сервисов и моделей. В отчёте и в подписи COMMENT обязательно отметь «большой PR, прочитан частично» и что именно прочитано.\n":
-        "\nThe PR is large ({} lines, threshold {}): do not read the whole diff at once, go file by file, starting with migrations, controllers, services and models. In the report and in the COMMENT signature be sure to say \"large PR, read partially\" and what exactly was read.\n",
+    "\nPR большой ({} строк): diff.patch и длинные файлы читай частями (offset и limit), но до конца — ничего не пропускай. Что не успел прочитать, перечисли в COVERAGE.\n":
+        "\nThe PR is large ({} lines): read diff.patch and long files in parts (offset and limit), but to the end, skipping nothing. List whatever you did not manage to read in COVERAGE.\n",
+    "\n## Повторное ревью\n\nЭтот PR уже проверялся на PRSHA `{}`, его находки — в comments.json. Весь PR заново не перепроверяй, проверь:\n1. `.pullwarden-pr/delta.patch` — изменения файлов PR с `{}` до PRSHA — целиком, вместе с вызывающими, наследниками и реализациями изменённых функций, методов, классов и констант.\n2. `.pullwarden-pr/upstream.txt` — файлы вне PR, изменённые с `{}` (в ветку влили базу). Код PR, который на них опирается (наследует, вызывает, реализует, переопределяет), проверь на совместимость с их новой версией.\n3. `.pullwarden-pr/unread.txt` — что прошлое ревью не дочитало: прочитай и проверь, как в первый раз.\n4. Открытые находки с `{}` в comments.json — исправлены ли; исправленные не повторяй.\ndiff.patch и base/ — для справки. Если всё же заметишь ошибку в остальном коде PR, к пометке происхождения добавь «пропущено в прошлом ревью».\n":
+        "\n## Repeat review\n\nThis PR was already reviewed at PRSHA `{}`; its findings are in comments.json. Do not re-check the whole PR, check:\n1. `.pullwarden-pr/delta.patch`: changes to the PR files from `{}` to PRSHA, in full, together with the callers, subclasses and implementations of the changed functions, methods, classes and constants.\n2. `.pullwarden-pr/upstream.txt`: files outside the PR changed since `{}` (the base was merged into the branch). Check that PR code relying on them (extending, calling, implementing, overriding) is compatible with their new version.\n3. `.pullwarden-pr/unread.txt`: what the previous review did not finish reading: read it and check it as on a first review.\n4. Open findings starting with `{}` in comments.json: whether they are fixed; do not repeat fixed ones.\ndiff.patch and base/ are for reference. If you still notice an error in the rest of the PR code, add \"missed in the previous review\" to its origin mark.\n",
     "▶ ревью {}#{}":
         "▶ review {}#{}",
     "| Операция | Статус | Результат |":
@@ -783,8 +785,12 @@ EN = {
         "### From the team\n\n",
     "Лейбл-статус: ":
         "Status label: ",
-    "прочитан частично (большой PR)":
-        "read partially (large PR)",
+    "изменения с {}":
+        "changes since {}",
+    "нет\n":
+        "none\n",
+    "Не дочитано ({}), следующее ревью начнёт с этого: ":
+        "Not read to the end ({}), the next review starts from this: ",
     "полностью":
         "in full",
     ", вопросы к {}":

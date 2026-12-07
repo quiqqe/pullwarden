@@ -333,7 +333,7 @@ class SeenShaTest(unittest.TestCase):
         late_push["comments"]["nodes"] = [{"author": {"login": "me"}, "createdAt": "2026-03-01T11:00", "body": mark}]
         # ревью без нового комментария (находки старые): head записан — повторно не берём
         quiet = dict(node(2, "2026-01-02", "2026-02-01"), headRefOid="same2")
-        take, skip = review.candidates(repo, [late_push, quiet], "me", seen={"o/r#1": "old1", "o/r#2": "same2"})
+        take, skip = review.candidates(repo, [late_push, quiet], "me", seen={"o/r#1": {"head": "old1"}, "o/r#2": {"head": "same2"}})
         self.assertEqual([p["number"] for p in take], [1])
         self.assertIn("#2 head same2 уже проверен", " | ".join(s.detail for s in skip))
 
@@ -350,11 +350,18 @@ class PromptTest(unittest.TestCase):
     def test_big_pr_and_one_label(self):
         repo = Repo(name="o/r", path="/x", big_pr_lines=100, labels_on_blockers="Есть доработки")
         p = review.prompt(repo, dict(node(7, "2026-01-01", "2026-01-02"), additions=90, deletions=20), me="lead")
-        self.assertIn("PR большой (110 строк при пороге 100)", p)
-        self.assertIn("код прочитан частично (большой PR)", p)
+        self.assertIn("PR большой (110 строк): diff.patch и длинные файлы читай частями", p)
+        self.assertIn("код полностью", p)  # большой PR тоже читается целиком
+        self.assertNotIn("Повторное ревью", p)
         self.assertIn("вердикт ❌ → строка `<<<LABEL 7: Есть доработки>>>`", p)
         self.assertNotIn("✅ →", p)  # для незаданного лейбла строки нет — модель не выдаст «LABEL 7: —»
         self.assertIn("вопросы к lead", p)
+
+    def test_repeat_review_points_to_delta(self):
+        p = review.prompt(Repo(name="o/r", path="/x"), node(7, "2026-01-01", "2026-01-02"), {"size": 10, "prev": "c" * 40})
+        for s in ("## Повторное ревью", "PRSHA `cccccccccc`", ".pullwarden-pr/delta.patch", ".pullwarden-pr/upstream.txt",
+                  ".pullwarden-pr/unread.txt", "код изменения с cccccccccc", "<<<COVERAGE 7>>>"):
+            self.assertIn(s, p)
 
 
 class FakeEngine:
@@ -377,9 +384,10 @@ class RunTest(FakeGh):
         self.orig = engines.get
         # данные PR и worktree готовит prepare (проверен в PrepareTest на настоящем git); здесь — только прогон до отчёта
         self.orig_prepare, self.orig_remove = review.prepare, review.gitws.remove
-        self.wts = []
+        self.wts, self.prev = [], []
 
-        def fake_prepare(repo, pr, wt, ref):
+        def fake_prepare(repo, pr, wt, ref, prev=None):
+            self.prev.append(prev)
             os.makedirs(wt)
             self.wts.append(wt)
             return {"size": 10}
@@ -439,7 +447,21 @@ class RunTest(FakeGh):
         review.run([REPO], {"o/r": [7]}, dry=True)
         self.assertEqual(review.load_seen(), {})  # сухой прогон ничего не опубликовал
         review.run([REPO], {"o/r": [7]}, dry=False)
-        self.assertEqual(review.load_seen(), {"o/r#7": HEAD})
+        self.assertEqual(review.load_seen(), {"o/r#7": {"head": HEAD, "unread": None}})  # без COVERAGE — неизвестно
+
+    def test_coverage_saved_and_passed_to_next_review(self):
+        engines.get = lambda name: FakeEngine(text(COMMENT) + "\n<<<COVERAGE 7>>>\nbig.php — с 900-й строки\n<<<END>>>")
+        body = review.run([REPO], {"o/r": [7]}, dry=False).report.read_text(encoding="utf-8")
+        self.assertIn("Не дочитано (1), следующее ревью начнёт с этого: `big.php`", body)
+        self.assertEqual(review.load_seen(), {"o/r#7": {"head": HEAD, "unread": ["big.php"]}})
+        review.run([REPO], {"o/r": [7]}, dry=False)
+        self.assertEqual(self.prev[-1], {"head": HEAD, "unread": ["big.php"]})  # prepare получил прошлую запись
+
+    def test_legacy_sha_record_still_skips_reviewed_head(self):
+        review.mark_seen({"o/r#7": HEAD})  # запись до появления COVERAGE
+        engines.get = lambda name: FakeEngine(text(COMMENT))
+        again = review.run([REPO], {"o/r": [7]}, dry=False, if_new=True)
+        self.assertEqual([(w.number, w.reason) for w in again.skipped], [(7, "already_reviewed")])
 
     def test_partial_result_survives_crash(self):
         from pullwarden import util
@@ -524,3 +546,59 @@ class PrepareTest(FakeGh):
         self.assertFalse(os.path.exists(wt))
         self.assertEqual(git("status", "--porcelain", cwd=self.clone), self.status_before)  # клон человека не тронут
         self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.clone), "main")
+
+    def _second_round(self):
+        """После ревью head1 в main появился lib.php, ветку слили с main и ещё раз поменяли a.php."""
+        remote = os.path.join(self.tmp, "gh", "o", "r.git")
+        Path(self.clone, "lib.php").write_text("<?php\n")
+        git("add", ".", cwd=self.clone)
+        git("commit", "-qm", "main moved", cwd=self.clone)
+        git("push", "-q", remote, "HEAD:refs/heads/main", cwd=self.clone)
+        git("switch", "-q", "feature", cwd=self.clone)
+        git("merge", "-q", "--no-edit", "main", cwd=self.clone)
+        Path(self.clone, "a.php").write_text("<?php\n$old = 3;\n")
+        git("commit", "-qam", "fix", cwd=self.clone)
+        git("push", "-q", remote, "HEAD:refs/heads/feature", cwd=self.clone)
+        head2 = git("rev-parse", "HEAD", cwd=self.clone)
+        git("switch", "-q", "main", cwd=self.clone)
+        return head2
+
+    def _prepare(self, head, prev):
+        os.environ["GH_GRAPHQL"] = "{}"
+        repo = Repo(name="o/r", path=self.clone)
+        pr = {"number": 7, "headRefName": "feature", "baseRefName": "main", "headRefOid": head, "additions": 3, "deletions": 1}
+        wt, ref = os.path.join(self.tmp, "wt"), "refs/pullwarden/review-7"
+        self.addCleanup(review.gitws.remove, repo, wt, ref)
+        return review.prepare(repo, pr, wt, ref, prev), Path(wt, review.DATA)
+
+    def test_repeat_review_gets_delta_upstream_and_unread(self):
+        head1, head2 = self.head, self._second_round()
+        info, data = self._prepare(head2, {"head": head1, "unread": ["new.php"]})
+        self.assertEqual(info["prev"], head1)
+        delta = (data / "delta.patch").read_text()
+        self.assertIn("-$old = 2;\n+$old = 3;", delta)  # только изменения с прошлого ревью
+        self.assertNotIn("lib.php", delta)  # чужой код из main в дельту PR не попадает
+        self.assertEqual((data / "upstream.txt").read_text(), "lib.php\n")  # но назван, чтобы проверить совместимость
+        self.assertEqual((data / "unread.txt").read_text(), "new.php\n")
+        self.assertIn("+$old = 3;", (data / "diff.patch").read_text())  # полный диф PR остаётся для справки
+
+    def test_full_review_when_history_rewritten_or_coverage_unknown(self):
+        head2 = self._second_round()
+        remote = os.path.join(self.tmp, "gh", "o", "r.git")
+        git("switch", "-q", "-c", "rewritten", "main", cwd=self.clone)
+        Path(self.clone, "a.php").write_text("<?php\n$old = 4;\n")
+        git("commit", "-qam", "force-pushed", cwd=self.clone)
+        head3 = git("rev-parse", "HEAD", cwd=self.clone)
+        cases = {"ветку переписали: прошлый head не предок": (head3, {"head": self.head, "unread": []}),
+                 "модель не вывела COVERAGE": (head2, {"head": self.head, "unread": None}),
+                 "старая запись — просто SHA": (head2, "legacy")}
+        for why, (head, prev) in cases.items():
+            git("push", "-q", "-f", remote, f"{head}:refs/heads/feature", cwd=self.clone)
+            if prev == "legacy":
+                review.mark_seen({"o/r#7": self.head})  # запись до появления COVERAGE
+                prev = review.load_seen()["o/r#7"]
+            with self.subTest(why):
+                info, data = self._prepare(head, prev)
+                self.assertNotIn("prev", info)
+                self.assertFalse((data / "delta.patch").exists())
+            review.gitws.remove(Repo(name="o/r", path=self.clone), os.path.join(self.tmp, "wt"), "refs/pullwarden/review-7")

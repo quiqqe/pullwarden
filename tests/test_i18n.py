@@ -24,7 +24,7 @@ from pullwarden.config import Repo  # noqa: E402
 CYR = re.compile("[а-яёА-ЯЁ]")
 SRC = ROOT / "src" / "pullwarden"
 # не тексты для человека: раскладка клавиатуры, узнавание своих ответов, названия разделов промпта, сам выбор языка
-ALLOWED = {"RU", "PREFIXES", "SECTIONS", "UI", "LANGS", "LINES"}
+ALLOWED = {"RU", "PREFIXES", "SECTIONS", "UI", "LANGS", "LINES", "ALL"}
 PR = {"number": 7, "title": "t", "headRefOid": "a" * 40, "headRefName": "b", "additions": 9000, "deletions": 1}
 
 
@@ -96,7 +96,7 @@ class CatalogTest(unittest.TestCase):
 class EnglishTextsTest(English):
     def test_review_and_fix_prompts(self):
         repo = Repo(name="o/r", path="/x", subagents=2, labels_on_blockers="Changes", fix_skills=["correctness"])
-        p = review.prompt(repo, PR, {"size": 9000}, "lead", ["p:a"])
+        p = review.prompt(repo, PR, {"size": 9000, "prev": "b" * 40}, "lead", ["p:a"])
         self.assertFalse(CYR.search(p), CYR.search(p))
         parsed = blocks.parse(p)
         self.assertEqual((list(parsed.comments), len(parsed.inline), len(parsed.notes)), ([7], 1, 1))

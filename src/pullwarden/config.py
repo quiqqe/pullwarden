@@ -46,11 +46,14 @@ class Repo:
     skip_drafts: bool = True
     skip_labels: list[str] = field(default_factory=list)  # PR с этими лейблами не берутся в ревью по расписанию
     status_labels: list[str] = field(default_factory=list)  # группа лейблов-статусов: ставим один, остальные снимаем
-    big_pr_lines: int = 1500       # больше — ревью по файлам, пометка «прочитан частично»
+    big_pr_lines: int = 1500       # больше — модели напоминают читать частями, но до конца
     # проверки правок fix перед пушем: [{glob = "*.php", cmd = ["php", "-n", "-l", "{file}"]}]; {file} — абсолютный путь.
     # Без count нарушение — команда падает на новой версии и проходила на старой. С count (регулярка строки-ошибки, например
     # для phpcs --report=emacs) — ошибок стало больше. new_cmd — для новых файлов (например, строгий стандарт)
     checks: list[dict] = field(default_factory=list)
+    # проверки всего PR после правок fix, из корня worktree: [{cmd = ["vendor/bin/phpunit", "--filter", "Token"]}].
+    # Нарушение — команда падает после правок и проходила до них
+    pr_checks: list[dict] = field(default_factory=list)
     forbid_added: list[str] = field(default_factory=lambda: list(FORBID_DEFAULT))  # регулярки строк, которые fix добавлять не смеет
     labels_on_blockers: str = ""
     labels_on_merge_ok: str = ""
@@ -161,9 +164,10 @@ def _repo(raw: dict, where: str) -> Repo:
     if "/" not in raw["name"]:
         raise ValueError(_t("{}: name должен быть owner/name, а не «{}»", where, raw['name']))
     check_types(Repo, raw, where)
-    for i, chk in enumerate(raw.get("checks", [])):
-        if not (isinstance(chk.get("cmd"), list) and chk["cmd"] and all(isinstance(x, str) for x in chk["cmd"])):
-            raise ValueError(_t("{}: checks[{}].cmd — нужен непустой список строк, например [\"php\", \"-l\", \"{{file}}\"]", where, i))
+    for key in ("checks", "pr_checks"):
+        for i, chk in enumerate(raw.get(key, [])):
+            if not (isinstance(chk.get("cmd"), list) and chk["cmd"] and all(isinstance(x, str) for x in chk["cmd"])):
+                raise ValueError(_t("{}: {}[{}].cmd — нужен непустой список строк, например [\"php\", \"-l\", \"{{file}}\"]", where, key, i))
     repo = Repo(**raw)
     if repo.subagents < 0:
         raise ValueError(_t("{}: subagents не может быть меньше 0", where))

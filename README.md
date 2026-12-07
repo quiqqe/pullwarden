@@ -258,7 +258,14 @@ checks = [
 ```
 
 A check that fails after the edit but passed before blocks the commit. With `count` (a regular expression for an error line)
-more errors than before block it too. Checks run on your machine with your rights, outside the agent's limits, so use them
+more errors than before block it too. `pr_checks` are checks of the whole PR (tests, for example) and run once from the
+worktree root:
+
+```toml
+pr_checks = [{ cmd = ["vendor/bin/phpunit", "--testsuite", "unit"] }]
+```
+
+If one fails after the edits, it runs again on the version before them; the commit is blocked only if it passed then. Checks run on your machine with your rights, outside the agent's limits, so use them
 only where you trust the PR authors.
 
 </details>
@@ -374,7 +381,10 @@ change, although the web page allows more.
 <details>
 <summary><b>It reviewed a PR again after I merged main into it.</b></summary>
 
-A new head means a new review for now. Comparing the PR's own diff instead is on the roadmap.
+A new head means a new review, but not from scratch. If the previous review said it read the whole PR, the next one
+checks only the changes to the PR files since the previous head, the code that uses what changed, whether the PR code
+still fits files that came from main, whatever was left unread last time, and whether earlier findings are fixed. If the
+branch history was rewritten (force push), the review is full again.
 </details>
 
 <details>
