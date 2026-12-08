@@ -135,7 +135,7 @@ def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents:
     size = info.get("size") or (pr.get("additions") or 0) + (pr.get("deletions") or 0)
     big = size > repo.big_pr_lines
     big_note = _t("\nPR большой ({} строк): diff.patch и длинные файлы читай частями (offset и limit), но до конца — "
-                  "ничего не пропускай. Что не успел прочитать, перечисли в COVERAGE.\n", size) if big else ""
+                  "ничего не пропускай. Что не успел прочитать, перечисли в COVERAGE путями файлов PR, а не строками diff.patch.\n", size) if big else ""
     prev = info.get("prev", "")
     delta_note = _t("\n## Повторное ревью\n\nЭтот PR уже проверялся на PRSHA `{}`, его находки — в comments.json. Весь PR "
                     "заново не перепроверяй, проверь:\n"
@@ -227,7 +227,8 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str, prev: dict | None = None) -
     merge = gitws.wgit(ctx, "merge-tree", "--write-tree", "--name-only", base, head)
     (data / "conflicts.txt").write_text((_t("конфликтов нет\n") if merge.returncode == 0 else _t("КОНФЛИКТЫ с базой:\n") + merge.stdout),
                                         encoding="utf-8")
-    result = {"base": base, "mb": mb, "size": (pr.get("additions") or 0) + (pr.get("deletions") or 0)}
+    result = {"base": base, "mb": mb, "size": (pr.get("additions") or 0) + (pr.get("deletions") or 0),
+              "patches": {"diff.patch": patch_files(diff, files)}}
     old, unread = (prev or {}).get("head", ""), (prev or {}).get("unread")
     if old and old != head and unread is not None and files \
             and gitws.wgit(ctx, "merge-base", "--is-ancestor", old, head).returncode == 0:
@@ -235,11 +236,38 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str, prev: dict | None = None) -
         delta = gitws.wgit(ctx, "--literal-pathspecs", "diff", *gitws.DIFF, f"{old}..{head}", "--", *files, check=True).stdout
         moved = {p for p in gitws.wgit(ctx, "diff", "--name-only", "-z", f"{old}..{head}", check=True).stdout.split("\0") if p}
         (data / "delta.patch").write_text(delta, encoding="utf-8")
+        result["patches"]["delta.patch"] = patch_files(delta, files)
         upstream = sorted(moved - set(files))
         (data / "upstream.txt").write_text("\n".join(upstream) + "\n" if upstream else _t("нет\n"), encoding="utf-8")
         (data / "unread.txt").write_text("\n".join(unread) + "\n" if unread else _t("нет\n"), encoding="utf-8")
         result["prev"] = old
     return result
+
+
+def patch_files(diff: str, files: list[str]) -> list[tuple[int, str]]:
+    """Где в патче начинается каждый файл: (строка «diff --git», путь; "" — путь git закавычил)."""
+    return [(i, next((p for p in files if line.endswith(" b/" + p)), ""))
+            for i, line in enumerate(diff.splitlines(), 1) if line.startswith("diff --git ")]
+
+
+PATCH_RANGE = re.compile(r"(?:\.pullwarden-pr/)?((?:diff|delta)\.patch):(\d+)(?:-(\d+))?")
+
+
+def unread_files(unread: list[str] | None, patches: dict[str, list[tuple[int, str]]]) -> list[str] | None:
+    """Недочитанное из COVERAGE → файлы PR: «diff.patch:A-B» — это файлы этих строк, ведь номера строк патча
+    сдвинутся с первым же новым коммитом, а дельта сверяет недочитанное с путями файлов."""
+    if unread is None:
+        return None
+    out = []
+    for item in unread:
+        m = PATCH_RANGE.fullmatch(item)
+        if not m or m[1] not in patches:
+            out.append(item)
+            continue
+        a, b, starts = int(m[2]), int(m[3] or m[2]), patches[m[1]]
+        ends = [s for s, _ in starts[1:]] + [b + 1]  # файл идёт до начала следующего
+        out += [p for (s, p), e in zip(starts, ends) if p and s <= b and e > a] or [item]
+    return list(dict.fromkeys(out))
 
 
 def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
@@ -312,7 +340,7 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: 
         lines += ["", _t("<details><summary>Не опубликовано: {}</summary>", what), "", text.strip(), "", "</details>"]
     lines.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res.cost, raw))
     r.verdict, r._answered = verdict(parsed.text), bool(parsed.text.strip())
-    r._unread = parsed.unread.get(n)
+    r._unread = unread_files(parsed.unread.get(n), info.get("patches", {}))
     if r._unread:
         lines += ["", _t("Не дочитано ({}), следующее ревью начнёт с этого: ", len(r._unread)) + ", ".join(f"`{x}`" for x in r._unread)]
     return r

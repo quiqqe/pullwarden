@@ -50,7 +50,7 @@ def _paths(body: str) -> list[str]:
     for line in body.splitlines():
         line = line.strip().lstrip("-*• ")
         if line and line.lower() not in ALL:
-            out.append(line.split()[0].strip("`"))
+            out.append(line.split()[0].strip("`,;"))
     return out
 
 

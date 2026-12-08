@@ -457,6 +457,16 @@ class RunTest(FakeGh):
         review.run([REPO], {"o/r": [7]}, dry=False)
         self.assertEqual(self.prev[-1], {"head": HEAD, "unread": ["big.php"]})  # prepare получил прошлую запись
 
+    def test_coverage_patch_ranges_become_files(self):
+        # модель отчиталась строками diff.patch: в отчёт и в запись идут файлы этих строк, а не номера строк патча
+        review.prepare = lambda repo, pr, wt, ref, prev=None: os.makedirs(wt) or {
+            "size": 10, "patches": {"diff.patch": [(1, "a.php"), (40, "b.php"), (90, "c.php")]}}
+        engines.get = lambda name: FakeEngine(text(COMMENT) + "\n<<<COVERAGE 7>>>\n- `.pullwarden-pr/diff.patch:30-45`,\n"
+                                                               "diff.patch:95-120\nd.php — целиком\n<<<END>>>")
+        body = review.run([REPO], {"o/r": [7]}, dry=False).report.read_text(encoding="utf-8")
+        self.assertEqual(review.load_seen()["o/r#7"]["unread"], ["a.php", "b.php", "c.php", "d.php"])
+        self.assertIn("Не дочитано (4), следующее ревью начнёт с этого: `a.php`, `b.php`, `c.php`, `d.php`", body)
+
     def test_legacy_sha_record_still_skips_reviewed_head(self):
         review.mark_seen({"o/r#7": HEAD})  # запись до появления COVERAGE
         engines.get = lambda name: FakeEngine(text(COMMENT))
@@ -581,6 +591,18 @@ class PrepareTest(FakeGh):
         self.assertEqual((data / "upstream.txt").read_text(), "lib.php\n")  # но назван, чтобы проверить совместимость
         self.assertEqual((data / "unread.txt").read_text(), "new.php\n")
         self.assertIn("+$old = 3;", (data / "diff.patch").read_text())  # полный диф PR остаётся для справки
+
+    def test_patch_line_map_names_files(self):
+        head1, head2 = self.head, self._second_round()
+        info, data = self._prepare(head2, {"head": head1, "unread": []})
+        for name in ("diff.patch", "delta.patch"):
+            lines = (data / name).read_text().splitlines()
+            for start, path in info["patches"][name]:
+                self.assertTrue(lines[start - 1].startswith("diff --git ") and lines[start - 1].endswith(" b/" + path))
+        self.assertEqual(review.unread_files([f"delta.patch:1-{len(lines)}"], info["patches"]),
+                         [p for _, p in info["patches"]["delta.patch"]])
+        self.assertEqual(review.unread_files(["diff.patch:5-9"], {}), ["diff.patch:5-9"])  # карты нет — как написано
+        self.assertIsNone(review.unread_files(None, info["patches"]))  # COVERAGE не было — неизвестно
 
     def test_full_review_when_history_rewritten_or_coverage_unknown(self):
         head2 = self._second_round()
