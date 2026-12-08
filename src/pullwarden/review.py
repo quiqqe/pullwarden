@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime
 from importlib.resources import files
 from pathlib import Path
@@ -125,7 +126,32 @@ def subagents_note(repo: Repo, agents: list[str]) -> str:
                "ревью целиком.\n", repo.subagents, which, repo.subagents + 1))
 
 
-def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents: list[str] | None = None) -> str:
+def part_note(part: tuple[int, int]) -> str:
+    """(i, k): часть i из k; i = 0 — финальный проход по находкам частей."""
+    i, k = part
+    if i:
+        return _t("\n### Часть {} из {}\n\nPR большой, и pullwarden поделил его по файлам на {} частей: каждую проверяет "
+                  "отдельный прогон, чтобы на длинном контексте не терялось внимание. Твоя часть — файлы из "
+                  "`.pullwarden-pr/parts/{}.txt`, их диф — `.pullwarden-pr/parts/{}.patch`. Прочитай их целиком и проверь по "
+                  "разделу «Что проверить», вместе с вызывающими. Остальные файлы PR проверяют другие части: читай их только "
+                  "как контекст и находки на них не ставь, если ошибка не в твоих файлах. CI, конфликты и оформление PR "
+                  "проверит финальный проход.\n"
+                  "Что уже нашли прошлые части — `.pullwarden-pr/parts/found.md`: не повторяй; то же место с другим "
+                  "последствием — своей находкой с пометкой, что дополняешь.\n"
+                  "Выведи только блоки INLINE и NOTE и COVERAGE по своим файлам. Отчёт, COMMENT и LABEL не выводи — их "
+                  "соберёт финальный проход.\n", i, k, k, i, i)
+    return _t("\n### Финальный проход\n\nPR большой и уже проверен по частям ({}): все их находки — в "
+              "`.pullwarden-pr/parts/found.md`, pullwarden опубликует их как есть. Весь код заново не читай. Сделай:\n"
+              "1. Проверь то, что видно только по PR целиком: связи между частями (код одной вызывает, наследует или ломает "
+              "код другой; обещанное в одной части не сделано в другой) и архитектурные решения PR в целом. Читай diff.patch "
+              "и код точечно, под эти вопросы. Новые находки — блоками INLINE и NOTE; найденное частями не повторяй.\n"
+              "2. Проверь CI, конфликты и оформление PR — части их не проверяли.\n"
+              "3. Выведи отчёт, COMMENT со всеми находками — частей и своими, уровни и вердикт по общим правилам — и LABEL.\n"
+              "В COVERAGE напиши «всё»: недочитанное частями pullwarden учтёт сам.\n", k)
+
+
+def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents: list[str] | None = None,
+           part: tuple[int, int] | None = None) -> str:
     info = info or {}
     rules = ", ".join(f"`{r}`" for r in repo.rules) or _t("файлов правил не указано — опирайся на общепринятые практики")
     labels = {"❌": repo.labels_on_blockers, "✅": repo.labels_on_merge_ok}
@@ -133,7 +159,7 @@ def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents:
                                                for v, name in labels.items() if name) + _t("; иначе строку LABEL не выводи.")
                   if any(labels.values()) else _t("Лейблы в этом репозитории не задаются — блоки LABEL не выводи."))
     size = info.get("size") or (pr.get("additions") or 0) + (pr.get("deletions") or 0)
-    big = size > repo.big_pr_lines
+    big = size > repo.big_pr_lines and not part
     big_note = _t("\nPR большой ({} строк): diff.patch и длинные файлы читай частями (offset и limit), но до конца — "
                   "ничего не пропускай. Что не успел прочитать, перечисли в COVERAGE путями файлов PR, а не строками diff.patch.\n", size) if big else ""
     prev = info.get("prev", "")
@@ -155,7 +181,12 @@ def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents:
         label_note=label_note, big_note=big_note + delta_note,
         checked=_t("изменения с {}", prev[:10]) if prev else _t("полностью"),
         questions=_t(", вопросы к {}", me) if me else "")
-    return _custom(text, repo) if repo.review_prompt or repo.review_extra else text
+    text = _custom(text, repo) if repo.review_prompt or repo.review_extra else text
+    if part:  # указание части вместо «прочитай всё и проверь CI»: остальной раздел — уровни находок — тот же
+        CHECK = SECTIONS[i18n.lang()][0]
+        head, rest = text.split(CHECK, 1)
+        text = head + CHECK + "\n" + part_note(part).strip() + "\n\n" + rest.lstrip("\n").split("\n\n", 1)[1]
+    return text
 
 
 DATA = ".pullwarden-pr"  # данные PR в worktree: модель читает их файлами, команд у неё нет
@@ -241,7 +272,39 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str, prev: dict | None = None) -
         (data / "upstream.txt").write_text("\n".join(upstream) + "\n" if upstream else _t("нет\n"), encoding="utf-8")
         (data / "unread.txt").write_text("\n".join(unread) + "\n" if unread else _t("нет\n"), encoding="utf-8")
         result["prev"] = old
+    else:
+        lines = diff.splitlines()
+        parts = split_parts(result["patches"]["diff.patch"], len(lines), repo.part_lines)
+        if parts:
+            (data / "parts").mkdir()
+        result["parts"] = []
+        for i, (a, b, paths) in enumerate(parts, 1):
+            text, paths = "\n".join(lines[a - 1:b - 1]) + "\n", [p for p in paths if p]
+            (data / "parts" / f"{i}.patch").write_text(text, encoding="utf-8")
+            (data / "parts" / f"{i}.txt").write_text("\n".join(paths) + "\n", encoding="utf-8")
+            result["patches"][f"parts/{i}.patch"] = patch_files(text, files)
+            result["parts"].append(paths)
     return result
+
+
+def file_spans(starts: list[tuple[int, str]], last: int) -> list[tuple[int, int, str]]:
+    """Начала файлов в патче → (первая строка, строка после последней, путь): файл идёт до следующего «diff --git»."""
+    ends = [s for s, _ in starts[1:]] + [last + 1]
+    return [(s, e, p) for (s, p), e in zip(starts, ends)]
+
+
+def split_parts(starts: list[tuple[int, str]], total: int, limit: int) -> list[tuple[int, int, list[str]]]:
+    """Диф → части не больше limit строк, целыми файлами подряд (соседние пути — обычно одна папка):
+    (первая строка, строка после последней, пути). Одна часть — не делить."""
+    if not limit or total <= limit:
+        return []
+    parts: list[tuple[int, int, list[str]]] = []
+    for s, e, p in file_spans(starts, total):
+        if parts and e - parts[-1][0] <= limit:
+            parts[-1] = (parts[-1][0], e, parts[-1][2] + [p])
+        else:
+            parts.append((s, e, [p]))
+    return parts if len(parts) > 1 else []
 
 
 def patch_files(diff: str, files: list[str]) -> list[tuple[int, str]]:
@@ -250,7 +313,7 @@ def patch_files(diff: str, files: list[str]) -> list[tuple[int, str]]:
             for i, line in enumerate(diff.splitlines(), 1) if line.startswith("diff --git ")]
 
 
-PATCH_RANGE = re.compile(r"(?:\.pullwarden-pr/)?((?:diff|delta)\.patch):(\d+)(?:-(\d+))?")
+PATCH_RANGE = re.compile(r"(?:\.pullwarden-pr/)?((?:diff|delta|parts/\d+)\.patch):(\d+)(?:-(\d+))?")
 
 
 def unread_files(unread: list[str] | None, patches: dict[str, list[tuple[int, str]]]) -> list[str] | None:
@@ -264,9 +327,8 @@ def unread_files(unread: list[str] | None, patches: dict[str, list[tuple[int, st
         if not m or m[1] not in patches:
             out.append(item)
             continue
-        a, b, starts = int(m[2]), int(m[3] or m[2]), patches[m[1]]
-        ends = [s for s, _ in starts[1:]] + [b + 1]  # файл идёт до начала следующего
-        out += [p for (s, p), e in zip(starts, ends) if p and s <= b and e > a] or [item]
+        a, b = int(m[2]), int(m[3] or m[2])
+        out += [p for s, e, p in file_spans(patches[m[1]], b) if p and s <= b and e > a] or [item]
     return list(dict.fromkeys(out))
 
 
@@ -288,6 +350,42 @@ def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
     return lines
 
 
+def run_parts(repo: Repo, pr: dict, info: dict, me: str, agents: list[str], run, wt: str, raw: Path) -> engines.Result:
+    """Ревью по частям: каждая своим прогоном, найденное копится в parts/found.md, чтобы следующие не повторяли;
+    финальный проход сводит всё в отчёт. Ответ — его текст, блоки находок частей и COVERAGE по недочитанному частями.
+    Субагентов в частях нет: часть и так — отдельный прогон с чистым контекстом."""
+    n, parts, solo = pr["number"], info["parts"], replace(repo, subagents=0)
+    found_md = Path(wt, DATA, "parts", "found.md")
+    found: list[str] = []
+    unread: list[str] | None = []
+    total = engines.Result(text="", raw_path=str(raw))
+
+    def step(i: int, path: Path) -> engines.Result:
+        found_md.write_text("\n\n".join(found) + "\n" if found else _t("пока ничего\n"), encoding="utf-8")
+        util.progress(_t("  {}#{}: часть {} из {}", repo.name, n, i, len(parts)) if i else _t("  {}#{}: финальный проход", repo.name, n))
+        res = run(prompt(solo, pr, info, me, agents, part=(i, len(parts))), path, 0)
+        total.cost += res.cost
+        total.denied += res.denied
+        total.errors += res.errors
+        total.subagents += res.subagents
+        total.error = total.error or res.error
+        return res
+
+    for i in range(1, min(len(parts), repo.max_parts) + 1):
+        res = step(i, raw.with_name(f"{raw.stem}-part{i}.jsonl"))
+        if res.error:
+            return total
+        found += [m.group(0) for rx in (blocks.INLINE, blocks.NOTE) for m in rx.finditer(res.text)]
+        got = blocks.parse(res.text).unread.get(n)
+        unread = None if got is None or unread is None else unread + got  # часть без COVERAGE — полнота неизвестна
+    if unread is not None:
+        unread += [p for paths in parts[repo.max_parts:] for p in paths]
+    final = step(0, raw)
+    coverage = "" if unread is None else f"<<<COVERAGE {n}>>>\n" + ("\n".join(unread) or "all") + "\n<<<END>>>\n"
+    total.text = blocks.COVERAGE.sub("", final.text).rstrip() + "\n\n" + "\n\n".join(found) + "\n\n" + coverage
+    return total
+
+
 def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: dict | None = None) -> Review:
     """prev — запись прошлого ревью этого PR из load_seen: по ней prepare решает, полное ревью или по дельте."""
     n = pr["number"]
@@ -303,9 +401,12 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: 
     try:
         info = prepare(repo, pr, wt, ref, prev)
         dirs, mcp, agents, problems = hostenv.for_run(repo)
-        res = engines.run_retry(engines.get(repo.engine), prompt(repo, pr, info, me, agents),
-                                Policy(Mode.REVIEW, wt, host=repo.host, plugins=dirs, mcp=mcp, subagents=repo.subagents),
-                                model=repo.model, raw_path=str(raw), note=lambda m: util.progress(f"  {repo.name}#{n}: {m}"))
+
+        def run(text: str, path: Path, subagents: int = repo.subagents) -> engines.Result:
+            return engines.run_retry(engines.get(repo.engine), text,
+                                     Policy(Mode.REVIEW, wt, host=repo.host, plugins=dirs, mcp=mcp, subagents=subagents),
+                                     model=repo.model, raw_path=str(path), note=lambda m: util.progress(f"  {repo.name}#{n}: {m}"))
+        res = run_parts(repo, pr, info, me, agents, run, wt, raw) if info.get("parts") else run(prompt(repo, pr, info, me, agents), raw)
     except Exception as e:  # один упавший PR не роняет остальные
         util.progress(f"✗ {repo.name}#{n}: {e}")
         r.status, r.error = "failed", str(e)

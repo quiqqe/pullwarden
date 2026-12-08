@@ -167,6 +167,8 @@ PER_REPO = [
     ("не брать PR с лейблами", "skip_labels", ("multi", lambda cfg, r: r.status_labels or repo_labels(cfg, r))),
     ("лимит PR за прогон", "max_prs", "int"),
     ("большой PR, строк", "big_pr_lines", "int"),
+    ("делить ревью на части по строк дифа (0 — нет)", "part_lines", "int0"),
+    ("частей на PR", "max_parts", "int"),
     ("лейбл при блокерах", "labels_on_blockers", ("pick", lambda cfg, r: [""] + (r.status_labels or repo_labels(cfg, r)))),
     ("лейбл, если можно мержить", "labels_on_merge_ok", ("pick", lambda cfg, r: [""] + (r.status_labels or repo_labels(cfg, r)))),
     ("маркер своих комментариев", "marker", "str"),
