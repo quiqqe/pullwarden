@@ -159,5 +159,5 @@ At the very end, always, a block about how completely you read:
 all
 <<<END>>>
 
-"all" means everything required was read. If you did not finish, instead of "all" one line per file: the path and what is
-left. The next review starts from this list, so do not hide what you did not read.
+"all" means everything required was read. If you did not finish, instead of "all" one line per PR file: its path in the repository
+(not diff.patch lines) and what is left. The next review starts from this list, so do not hide what you did not read.
