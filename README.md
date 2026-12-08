@@ -388,6 +388,16 @@ branch history was rewritten (force push), the review is full again.
 </details>
 
 <details>
+<summary><b>Why does a large PR take several runs?</b></summary>
+
+On a long context the model loses attention and stops reading early. So when the PR diff is larger than `part_lines`
+(default 2500 lines), the first review splits it into parts of whole files, and each part is checked by its own run with a
+fresh context. Each part sees what the previous ones found and does not repeat it. A final pass checks the links between
+parts, CI and the PR description and writes one comment. Parts beyond `max_parts` (default 8) are left for the next
+review. `part_lines = 0` turns splitting off.
+</details>
+
+<details>
 <summary><b>Can I use a local or another provider's model?</b></summary>
 
 Through OpenCode: anything `opencode models` lists is available in the menu.

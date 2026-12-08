@@ -467,6 +467,48 @@ class RunTest(FakeGh):
         self.assertEqual(review.load_seen()["o/r#7"]["unread"], ["a.php", "b.php", "c.php", "d.php"])
         self.assertIn("Не дочитано (4), следующее ревью начнёт с этого: `a.php`, `b.php`, `c.php`, `d.php`", body)
 
+    def test_big_pr_reviewed_in_parts_then_final_pass(self):
+        prompts, found, subagents = [], [], []
+        replies = iter([f"<<<INLINE 7@{HEAD} a.php:2>>>\nнаходка в a\n<<<END>>>\n<<<COVERAGE 7>>>\nвсё\n<<<END>>>",
+                        "<<<NOTE 7>>>\nнаходка в b\n<<<END>>>\n<<<COVERAGE 7>>>\nb.php — с 50-й строки\n<<<END>>>",
+                        text(COMMENT) + "\n<<<COVERAGE 7>>>\nвсё\n<<<END>>>"])
+
+        def fake_prepare(repo, pr, wt, ref, prev=None):
+            os.makedirs(os.path.join(wt, review.DATA, "parts"))
+            self.wts.append(wt)
+            return {"size": 9000, "parts": [["a.php"], ["b.php"], ["c.php"]], "patches": {}}
+
+        class Seq(FakeEngine):
+            def run(self, prompt, policy, model="", raw_path="", timeout=3600):
+                prompts.append(prompt)
+                subagents.append(policy.subagents)
+                found.append(Path(policy.workdir, review.DATA, "parts", "found.md").read_text(encoding="utf-8"))
+                return Result(text=next(replies), cost=0.5)
+        review.prepare = fake_prepare
+        engines.get = lambda name: Seq("")
+        repo = Repo(**{**REPO.__dict__, "max_parts": 2, "subagents": 2})
+        run = review.run([repo], {"o/r": [7]}, dry=False)
+        body = run.report.read_text(encoding="utf-8")
+        self.assertEqual(len(prompts), 3)  # две части из трёх (лимит) и финальный проход
+        self.assertIn("### Часть 1 из 3", prompts[0])
+        self.assertNotIn("Прочитай диф целиком", prompts[0])  # указание части заменило «читай всё», а не спорит с ним
+        self.assertIn("Раздели находки на три уровня", prompts[0])
+        self.assertIn("`.pullwarden-pr/parts/2.patch`", prompts[1])
+        self.assertIn("### Финальный проход", prompts[2])
+        self.assertNotIn("Прочитай диф целиком", prompts[2])
+        self.assertNotIn("находка", found[0])
+        self.assertIn("находка в a", found[1])  # следующая часть видит найденное, чтобы не повторять
+        self.assertIn("находка в b", found[2])  # финальный проход сводит находки всех частей
+        ops = [o.what for o in run.reviews[0].operations]
+        self.assertIn("комментарий #7", ops)  # COMMENT финального прохода
+        self.assertTrue(any(w.startswith("строки #7") for w in ops))  # INLINE части 1
+        self.assertTrue(any(w.startswith("замечание #7") for w in ops))  # NOTE части 2
+        self.assertIn("Стоимость: $1.50", body)
+        self.assertEqual(subagents, [0, 0, 0])  # часть — уже отдельный прогон: субагенты умножили бы цену на число частей
+        self.assertNotIn("## Субагенты", "".join(prompts))
+        # недочитанное части 2 и файлы части сверх лимита — следующему ревью; «всё» финального прохода не в счёт
+        self.assertEqual(review.load_seen()["o/r#7"]["unread"], ["b.php", "c.php"])
+
     def test_legacy_sha_record_still_skips_reviewed_head(self):
         review.mark_seen({"o/r#7": HEAD})  # запись до появления COVERAGE
         engines.get = lambda name: FakeEngine(text(COMMENT))
@@ -556,6 +598,29 @@ class PrepareTest(FakeGh):
         self.assertFalse(os.path.exists(wt))
         self.assertEqual(git("status", "--porcelain", cwd=self.clone), self.status_before)  # клон человека не тронут
         self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.clone), "main")
+
+    def test_big_diff_split_into_parts_by_files(self):
+        os.environ["GH_GRAPHQL"] = "{}"
+        pr = {"number": 7, "headRefName": "feature", "baseRefName": "main", "headRefOid": self.head, "additions": 3, "deletions": 1}
+        for limit, split in ((0, False), (1000, False), (8, True)):
+            with self.subTest(limit=limit):
+                repo = Repo(name="o/r", path=self.clone, part_lines=limit)
+                wt, ref = os.path.join(self.tmp, f"wt{limit}"), "refs/pullwarden/review-7"
+                info = review.prepare(repo, pr, wt, ref)
+                data = Path(wt, review.DATA)
+                if not split:
+                    self.assertEqual(info["parts"], [])
+                    self.assertFalse((data / "parts").exists())
+                else:
+                    diff = (data / "diff.patch").read_text()
+                    self.assertGreater(len(info["parts"]), 1)
+                    self.assertEqual([p for ps in info["parts"] for p in ps], ["CLAUDE.md", "a.php", "new.php"])
+                    patches = [(data / "parts" / f"{i}.patch").read_text() for i in range(1, len(info["parts"]) + 1)]
+                    self.assertEqual("".join(patches), diff)  # части — весь диф, без потерь и повторов
+                    for i, paths in enumerate(info["parts"], 1):
+                        self.assertEqual((data / "parts" / f"{i}.txt").read_text().split(), paths)
+                    self.assertEqual(review.unread_files(["parts/2.patch:1-1"], info["patches"]), info["parts"][1][:1])
+                review.gitws.remove(repo, wt, ref)
 
     def _second_round(self):
         """После ревью head1 в main появился lib.php, ветку слили с main и ещё раз поменяли a.php."""
