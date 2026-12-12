@@ -166,6 +166,7 @@ pipx install -e ./pullwarden         # правки в коде действую
 | `pullwarden review 123 owner/name#45` | Ревьюит ровно эти PR (номер, `owner/name#N` или ссылка на PR) |
 | `pullwarden review --all` | Ревьюит PR с новой версией после последнего ревью |
 | `pullwarden fix 123` | Решает треды ревью: правки, пуш, ответы |
+| `pullwarden auto 123 --rounds 3` | Ревью и решение по кругу до готовности к слиянию (`--until-ready`) или N кругов |
 | `pullwarden morning` | Полный прогон: ревью, трекер, недельные метрики, отчёт |
 | `pullwarden prs` · `runs` | Открытые PR и проверены ли они · последние прогоны |
 | `pullwarden watch` · `report [ID]` | Ход текущего прогона · открыть отчёт |

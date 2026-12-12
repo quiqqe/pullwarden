@@ -1058,4 +1058,62 @@ EN = {
     "{} записан в конфиге отдельной таблицей — убери его вручную: {}": "{} is written as a separate table in the config; remove it by hand: {}",
     "PR для review: 123, owner/name#123 или ссылка": "PR for review: 123, owner/name#123 or a link",
     "сеть недоступна ({}), повтор через {} с": "network unavailable ({}), retrying in {} s",
+    'Выбрать PR: автономно — ревью и решение по кругу':
+        'Pick PRs: autonomous review and fix rounds',
+    '✅ готов к слиянию':
+        '✅ ready to merge',
+    '⏳ ждёт другой PR':
+        '⏳ waits for another PR',
+    'модель не вывела вердикт':
+        'the model gave no verdict',
+    'ревью упало':
+        'review failed',
+    'PR закрыт или из форка':
+        'PR closed or from a fork',
+    'fix ничего не закоммитил — нужен человек':
+        'fix committed nothing: needs a person',
+    'fix не смог запушить правки':
+        'fix could not push its edits',
+    'круги кончились':
+        'out of rounds',
+    'не завершён':
+        'not finished',
+    '— круг {} из {}: ревью {}':
+        '— round {} of {}: review {}',
+    '— круг {}: решаю комментарии {}':
+        '— round {}: fixing comments {}',
+    'до готовности (не больше {})':
+        'until ready (at most {})',
+    'не больше {}':
+        'at most {}',
+    '# Автономный режим {}{}':
+        '# Autonomous mode {}{}',
+    ' (сухой режим: один круг)':
+        ' (dry run: one round)',
+    'Кругов: {}. Стоимость: ${:.2f}. Сливает человек: pullwarden останавливается на ✅.':
+        'Rounds: {}. Cost: ${:.2f}. A person merges: pullwarden stops at ✅.',
+    '| PR | Итог | Кругов | Коммиты |':
+        '| PR | Outcome | Rounds | Commits |',
+    'решение комментариев {}':
+        'comment fixes {}',
+    '- Круг {}: {}':
+        '- Round {}: {}',
+    'укажи --rounds N (не больше N кругов) или --until-ready (до готовности)':
+        'specify --rounds N (at most N rounds) or --until-ready',
+    'Сколько кругов «ревью → решение»? Число — не больше стольких, Enter — до готовности (не больше {}): ':
+        'How many review → fix rounds? A number is the most to run, Enter runs until ready (at most {}): ',
+    'нужно целое больше нуля или пусто':
+        'need a whole number above zero, or nothing',
+    'auto за один вызов — PR одного репозитория':
+        'auto takes PRs of one repository per call',
+    '# ревью и решение по кругу, не больше 3 кругов':
+        '# review and fix in rounds, at most 3',
+    'автономно: ревью и решение комментариев по кругу, пока PR не готов к слиянию или не кончились круги':
+        'autonomous: review and fix review comments in rounds until the PR is ready to merge or the rounds run out',
+    'не больше N кругов «ревью → решение»':
+        'at most N review → fix rounds',
+    'до готовности к слиянию (не больше {} кругов); без --rounds и --until-ready в терминале спросит':
+        'until ready to merge (at most {} rounds); without --rounds and --until-ready it asks in a terminal',
+    'один круг: ничего не публиковать, не коммитить и не пушить':
+        'one round: publish, commit and push nothing',
 }

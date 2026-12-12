@@ -27,6 +27,7 @@ the details on one command.
 | `pullwarden review PR…` | Reviews exactly these PRs |
 | `pullwarden review --all [--repo owner/name]` | Reviews PRs that have no review yet or have a commit newer than the last review |
 | `pullwarden fix PR…` | Resolves review threads in the PRs: edits, push without force, replies in the threads. One repository per call |
+| `pullwarden auto PR… --rounds N\|--until-ready` | Autonomous mode: review, then fix, then review again, round after round, until the PR is ready to merge or the rounds run out. One repository per call. Without either option it asks in a terminal |
 | `pullwarden morning [--weekly]` | Full run: review by selection, tracker, weekly metrics, summary. This is what the schedule runs |
 | `pullwarden morning --missed` | Run at login by the schedule: if today's scheduled run was missed, ask whether to run it now |
 
@@ -71,7 +72,7 @@ the model**, so it costs money.
 
 ## PR addresses
 
-`review` and `fix` take PRs in three forms, several at once, also separated by commas:
+`review`, `fix` and `auto` take PRs in three forms, several at once, also separated by commas:
 
 | Form | Example |
 |---|---|
@@ -84,7 +85,7 @@ Duplicates are dropped. `--prs 1,2` still works and adds to the addresses.
 
 ## Run options
 
-`review`, `fix` and `morning` take:
+`review`, `fix`, `auto` and `morning` take:
 
 | Option | Meaning |
 |---|---|
@@ -103,6 +104,33 @@ Duplicates are dropped. `--prs 1,2` still works and adds to the addresses.
 | `--all` | Select PRs as the schedule does: skip drafts, excluded labels, PRs without new commits; at most `max_prs` |
 | `--if-new` | With addresses: skip a PR by the same rules as `--all` (draft, excluded label, this head already reviewed), without the `max_prs` limit. For repeated events on the same commit: they are not paid twice |
 
+`auto` also takes:
+
+| Option | Meaning |
+|---|---|
+| `--rounds N` | At most N review → fix rounds |
+| `--until-ready` | Until the PR is ready to merge, at most 10 rounds: every round is paid, and a review can keep finding new things |
+
+Without `--rounds` and `--until-ready`, `auto` asks in a terminal (a number, or Enter for until ready); with `--json` or
+without a terminal it fails with 2 instead of waiting for an answer. The menu item runs `auto` and asks the same way.
+
+A round is an ordinary `review` and `fix` of the PRs still in the loop, with their own reports. After a fix with a pushed
+commit, the next review checks what changed since the reviewed head. A PR leaves the loop when going on needs a person:
+
+| `outcome` | Why the PR left the loop |
+|---|---|
+| `ready` | Verdict ✅. pullwarden never merges: a person does |
+| `waiting` | Verdict ⏳: it waits for another PR |
+| `no_verdict` | The model gave no verdict |
+| `review_failed` | The review failed or the engine returned an error |
+| `closed` | The PR was closed, merged or is from a fork |
+| `stuck` | Fix committed nothing (all replies are "not fixed" or questions, or no open threads): another round would see the same |
+| `fix_failed` | Fix did not push: checks failed, push rejected, the branch moved and so on |
+| `rounds_exhausted` | The rounds ran out with a ❌ verdict |
+
+`--dry` runs one round: nothing is published, so a second round would see the same PR. The run time limit is 2 hours per
+round, not 2 hours for the whole loop.
+
 ## Exit codes
 
 | Code | Meaning | Examples |
@@ -111,7 +139,7 @@ Duplicates are dropped. `--prs 1,2` still works and adds to the addresses.
 | 1 | Partly done | One of the PRs failed; a comment was not published; fix checks failed or the push was rejected; `doctor` found a problem |
 | 2 | Bad call or environment | Unknown repository, bad address, broken config, bad setting value, missing gh or engine |
 | 3 | Run failed | An error outside a single PR; the summary broke off |
-| 4 | Timeout | The run took longer than 2 hours |
+| 4 | Timeout | The run took longer than 2 hours (`auto`: 2 hours per round) |
 | 5 | Busy | Another run is in progress and `--wait` was not given or ran out |
 | 130 | Interrupted | Ctrl+C |
 
@@ -210,6 +238,31 @@ history.
 | `reason` | `closed_or_fork`, `busy`, `worktree_left`, `symlinks`, `head_changed`, `pr_closed`, `branch_moved`, `push_rejected` |
 | `threads[].decision` | `fixed`, `not_fixed`, `question` |
 | `threads[].note` | Why a reply was not published: `dry`, `rejected`, `file_moved`, `checks_failed` |
+
+### auto
+
+```json
+"result": {
+  "limit": 3,
+  "prs": [{"repo": "owner/name", "number": 123, "title": "…", "outcome": "ready", "rounds": 2, "verdict": "merge",
+           "commits": ["sha"]}],
+  "rounds": [{"number": 1, "review": {…as review…}, "fix": {…as fix…}},
+             {"number": 2, "review": {…}, "fix": null}],
+  "report": "/…",
+  "cost_usd": 4.9
+}
+```
+
+| Field | Values |
+|---|---|
+| `limit` | `--rounds`; `0` means `--until-ready` |
+| `prs[].outcome` | `ready`, `waiting`, `no_verdict`, `review_failed`, `closed`, `stuck`, `fix_failed`, `rounds_exhausted` (see [Run options](#run-options)); `running` only in a run that was interrupted |
+| `prs[].verdict` | Verdict of the last review, as in `review` |
+| `prs[].commits` | Commits pushed by the rounds |
+| `rounds[].fix` | `null` when no PR of the round needed a fix |
+
+Like a ❌ verdict in `review`, an outcome other than `ready` is not a failure: the exit code is 1 only when a review or fix of
+some round failed.
 
 ### morning
 
