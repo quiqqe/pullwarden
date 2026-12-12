@@ -29,6 +29,7 @@ ACTIONS = [
     ("Выбрать PR и проверить", "pick-review"),
     ("Выбрать PR и решить комментарии", "pick-fix"),
     ("Выбрать PR и решить комментарии (сухой режим)", "pick-fix-dry"),
+    ("Выбрать PR: автономно — ревью и решение по кругу", "pick-auto"),
     ("Смотреть ход прогона", ["watch"]),
     ("Открыть последний отчёт", ["report"]),
     ("Показать промпт сводки", ["prompt", "summary"]),
@@ -636,7 +637,8 @@ def main() -> int:
             if not picked:
                 print(_t("ничего не выбрано") if nodes else _t("открытых PR нет"))
             else:
-                cmd = "review" if action == "pick-review" else "fix"
+                # pick-auto: сколько кругов, спросит сама команда в этом же терминале
+                cmd = {"pick-review": "review", "pick-auto": "auto"}.get(action, "fix")
                 wait_child([cmd, "--repo", repo.name, "--open", "--prs", ",".join(map(str, picked))]
                            + (["--dry"] if action == "pick-fix-dry" else []))
         pause(tty)
