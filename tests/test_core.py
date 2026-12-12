@@ -156,6 +156,33 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class LinkifyTest(unittest.TestCase):
+    def test_refs_become_links(self):
+        from pullwarden.util import linkify
+        self.assertEqual(linkify("см. #12, a/b#3 и коммит abc1234f.", "o/r"),
+                         "см. [#12](https://github.com/o/r/issues/12), [a/b#3](https://github.com/a/b/issues/3) и коммит "
+                         "[`abc1234f`](https://github.com/o/r/commit/abc1234f).")
+        # без репозитория #N и хэш не к чему привязать; owner/name#N — можно
+        self.assertEqual(linkify("#12 abc1234f a/b#3"), "#12 abc1234f [a/b#3](https://github.com/a/b/issues/3)")
+
+    def test_leaves_code_links_and_lookalikes(self):
+        from pullwarden.util import linkify
+        same = ["`#12` и `abc1234f`", "```\n#9 abc1234f\n```", "[#5](https://x) и [текст](https://github.com/o/r/pull/5)",
+                "https://github.com/o/r/pull/5#issuecomment-7", "<https://x/#1>", "&#123; ## 1. Итог", "issue#5 path/x#5x",
+                "deadbeef 1234567 abcdef0123456789abcdef0123456789abcdef0123"]
+        for text in same:
+            self.assertEqual(linkify(text, "o/r"), text)
+
+    def test_second_pass_changes_nothing(self):
+        from pullwarden.util import linkify
+        once = linkify("PR #12, a/b#3, abc1234f, `x` #4", "o/r")
+        self.assertEqual(linkify(once, "o/r"), once)
+
+    def test_file_link(self):
+        from pullwarden.util import file_link
+        self.assertEqual(file_link("/tmp/a b.diff"), "[`/tmp/a b.diff`](file:///tmp/a%20b.diff)")
+
+
 class RobustnessTest(unittest.TestCase):
     def test_tomledit_hash_in_string_and_multiline(self):
         from pullwarden import tomledit

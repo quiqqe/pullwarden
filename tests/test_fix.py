@@ -31,7 +31,8 @@ with open(os.environ["GH_LOG"], "a") as f:
 def th(id, bodies, path="a.txt", line=1, outdated=False, side="RIGHT", resolved=False, kind="LINE"):
     return {"id": id, "subjectType": kind, "isResolved": resolved, "isOutdated": outdated, "path": path, "line": line, "startLine": None,
             "originalLine": line, "diffSide": side,
-            "comments": {"nodes": [{"author": {"login": "bot"}, "body": b, "createdAt": "x"} for b in bodies]}}
+            "comments": {"nodes": [{"author": {"login": "bot"}, "body": b, "createdAt": "x",
+                                    "url": "https://github.com/o/r/pull/7#discussion_" + id} for b in bodies]}}
 ALL = {
     "T1": th("T1", ["исправь"]), "T2": th("T2", ["переименуй"]),
     "T3": th("T3", ["?", "АВТО: not fixed. Причина: уже"]), "T4": th("T4", ["закрыто"], resolved=True),
@@ -238,6 +239,11 @@ class FixTest(unittest.TestCase):
         self.assertNotIn("CHUZHOY", rep)
         self.assertEqual(self.resolved(calls), ["T1"])  # outdated, на весь файл и LEFT не закрываются
         self.assertFalse(self.wt().exists())
+        # в отчёте кликается PR, запушенный коммит, сам тред и коммит в тексте ответа
+        self.assertIn("## [o/r#7](https://github.com/o/r/pull/7): ", report)
+        self.assertIn(f"Запушен коммит [`{head[:10]}`](https://github.com/o/r/commit/{head}) в `{BRANCH}`.", report)
+        self.assertIn("| [`a.txt:1`](https://github.com/o/r/pull/7#discussion_T1) |", report)
+        self.assertIn(f"в [`{head[:10]}`](https://github.com/o/r/commit/{head[:10]})", report)
         self.assertEqual(git("status", "--porcelain", cwd=self.clone), "")  # клон человека не тронут
 
     def test_dry_changes_nothing(self):
@@ -441,7 +447,7 @@ class FixTest(unittest.TestCase):
         self.assertIn("ошибка публикации", report)
         self.assertIn("T5", self.replies(calls))
         calls, report = self.run_fix("cyr", THREADS="T11", numbers=(7, 7), HEAD_SHA=self.remote_head())
-        self.assertEqual(report.count("## o/r#7"), 1)
+        self.assertEqual(report.count("## [o/r#7](https://github.com/o/r/pull/7)"), 1)
         self.assertNotIn("вне исправленных тредов", report)
 
 

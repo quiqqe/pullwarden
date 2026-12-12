@@ -72,7 +72,7 @@ class FakeEngine:
     def run(self, prompt, policy, model="", raw_path="", timeout=3600):
         self.policies.append(policy)
         self.token_seen = [Path(m.token_file).exists() for m in policy.mcp]
-        return Result(text="# Утро\n\nсводка", cost=0.7)
+        return Result(text="# Утро\n\nсводка, слей o/r#7", cost=0.7)
 
 
 class MorningRunTest(unittest.TestCase):
@@ -112,6 +112,8 @@ class MorningRunTest(unittest.TestCase):
         self.assertTrue(body.startswith("# Утро"))
         self.assertIn("## 7. Журнал ревью", body)
         self.assertIn("| комментарий #7 | OK | url |", body)
+        self.assertIn("слей [o/r#7](https://github.com/o/r/issues/7)", body)  # PR из сводки модели кликается
+        self.assertIn(f"Полный отчёт ревью: [`{self.tmp}/review.md`](file://", body)
         progress = next(Path(self.tmp, "pullwarden", "reports").glob("morning-*.progress.log")).read_text()
         self.assertTrue(progress.rstrip().endswith("== END =="))
 

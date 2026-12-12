@@ -71,4 +71,6 @@ Rules:
   not output <<<COMMENT>>>/<<<INLINE>>>/<<<LABEL>>> blocks. pullwarden adds the operation log itself.
 - Do not explain how you found it out and do not write "subagents", "according to them", "the query works". Facts and actions only.
 - Do not include the texts of PR comments in the report.
+- Everywhere except the summary paragraph, a PR, a commit and a tracker issue is a markdown link: `[#101](https://github.com/owner/name/pull/101)`,
+  `[PROJ-57](full issue URL)`. Take PR and commit URLs from "Review results" or gh, do not make them up.
 - Output the whole report to stdout, this is the result.

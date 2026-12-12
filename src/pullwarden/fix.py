@@ -39,7 +39,7 @@ CO_AUTHOR = "Co-Authored-By: pullwarden <noreply@pullwarden.dev>"
 THREADS = """query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) {
   pullRequest(number: $n) { number title state headRefName headRefOid isCrossRepository
     reviewThreads(first: 100) { nodes { id isResolved isOutdated path line startLine originalLine diffSide subjectType
-      comments(last: 50) { nodes { author { login } body createdAt } } } }
+      comments(last: 50) { nodes { author { login } body createdAt url } } } }
     comments(last: 100) { nodes { id url body isMinimized viewerDidAuthor } } } } }"""
 STATE = "query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $n) { state headRefOid } } }"
 REPLY = "mutation($t: ID!, $b: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $t, body: $b}) { comment { url } } }"
@@ -69,7 +69,7 @@ def open_notes(pr: dict, marker: str) -> list[dict]:
         if not where and not text.startswith(("### 🔴", "### 🟡", "### 🔵")):
             continue
         out.append({"id": c["id"], "path": None, "line": None, "start_line": None, "sha": None, **where, "outdated": False,
-                    "side": "RIGHT", "note": c["url"], "comments": [{"author": "pullwarden", "body": text}]})
+                    "side": "RIGHT", "note": c["url"], "url": c["url"], "comments": [{"author": "pullwarden", "body": text}]})
     return out
 
 
@@ -84,7 +84,7 @@ def open_threads(pr: dict, marker: str) -> list[dict]:
         if t.get("subjectType") == "FILE":  # GitHub даёт треду на файл строку 1; настоящее место — в нашем тексте
             lines = {"line": None, "start_line": None, "sha": None, **place(comments[0]["body"])}
         out.append({"id": t["id"], **lines, "path": t["path"], "outdated": t["isOutdated"], "side": t.get("diffSide") or "RIGHT",
-                    "note": "", "comments": [{"author": (c["author"] or {}).get("login", "?"), "body": c["body"]} for c in comments]})
+                    "note": "", "url": comments[0].get("url", ""), "comments": [{"author": (c["author"] or {}).get("login", "?"), "body": c["body"]} for c in comments]})
     return out + open_notes(pr, marker)
 
 
@@ -330,7 +330,7 @@ def process(res: Fix, repo: Repo, n: int, dry: bool, stamp: str) -> None:
     owner, name = repo.name.split("/")
     out = res._lines
     pr = github.graphql(THREADS, owner=owner, name=name, n=n)["repository"]["pullRequest"]
-    out[0] = f"## {repo.name}#{n}: {pr['title']}"
+    out[0] = f"## {util.pr_link(repo.name, n)}: {pr['title']}"
     res.title = pr["title"]
     if pr["state"] != "OPEN" or pr["isCrossRepository"]:
         res.status, res.reason = "skipped", "closed_or_fork"
@@ -363,7 +363,7 @@ def process(res: Fix, repo: Repo, n: int, dry: bool, stamp: str) -> None:
             return
         if head != pr["headRefOid"]:
             res.status, res.reason = "skipped", "head_changed"
-            out.append(_t("Пропущен: ветку обновили во время запуска ({} → {}), перезапусти.", pr['headRefOid'][:10], head[:10]))
+            out.append(_t("Пропущен: ветку обновили во время запуска ({} → {}), перезапусти.", util.commit_link(repo.name, pr['headRefOid']), util.commit_link(repo.name, head)))
             return
         raw = reports / f"{stamp}-{name}-{n}.fix.jsonl"
         res.raw = str(raw)
@@ -376,17 +376,18 @@ def process(res: Fix, repo: Repo, n: int, dry: bool, stamp: str) -> None:
             if now_pr["state"] != "OPEN":
                 rejected = True
                 res.status, res.reason = "rejected", "pr_closed"
-                out.append(_t("**PR закрыт за время работы** ({}): ничего не запушено и не опубликовано. Диф: `{}`.", now_pr['state'], diff_path))
+                out.append(_t("**PR закрыт за время работы** ({}): ничего не запушено и не опубликовано. Диф: {}.", now_pr['state'], util.file_link(diff_path)))
             elif now_pr["headRefOid"] != head:
                 new = follow(ctx, repo, pr["headRefName"], ref, head)
                 if new:
-                    out.append(_t("Ветку обновили за время работы ({} → {}): правки перенесены на новую версию.", head[:10], new[0][:10]))
+                    out.append(_t("Ветку обновили за время работы ({} → {}): правки перенесены на новую версию.",
+                               util.commit_link(repo.name, head), util.commit_link(repo.name, new[0])))
                     head, moved = new
                 else:
                     rejected = True
                     res.status, res.reason = "rejected", "branch_moved"
                     out.append(_t("**Ветку обновили за время работы** (head {}), и правки на новую версию не переносятся: ничего не запушено "
-                                  "и не опубликовано. Диф: `{}`.", now_pr['headRefOid'][:10], diff_path))
+                                  "и не опубликовано. Диф: {}.", util.commit_link(repo.name, now_pr['headRefOid']), util.file_link(diff_path)))
         decisions = {k: v for k, v in blocks.parse(r.text).threads.items() if k in known}
         missing = [t for t in threads if t["id"] not in decisions]
         changed = changed_files(ctx)
@@ -434,13 +435,13 @@ def process(res: Fix, repo: Repo, n: int, dry: bool, stamp: str) -> None:
                 out.append(_t("**Пуш отклонён**, ответы не опубликованы: {}", (pushed.stderr or pushed.stdout).strip()[:300]))
                 out.append(_t("Коммит {} остался в `{}`.", sha[:10], wt))
             else:
-                out.append(_t("Запушен коммит {} в `{}`.", sha[:10], pr['headRefName']))
+                out.append(_t("Запушен коммит {} в `{}`.", util.commit_link(repo.name, sha), pr['headRefName']))
                 util.progress(_t("✓ {}#{}: запушен {}", repo.name, n, sha[:10]))
         if problems:
             out.append(_t("**Правки не запушены, ответы не опубликованы:**"))
             out += [f"- {p}" for p in problems]
         if diff:
-            out.append(_t("Диф сохранён: `{}`.", diff_path))
+            out.append(_t("Диф сохранён: {}.", util.file_link(diff_path)))
         out += ["", _t("| Тред | Решение | Ответ |"), "|---|---|---|"]
         for k, (st, txt) in decisions.items():
             t = known[k]
@@ -475,19 +476,20 @@ def process(res: Fix, repo: Repo, n: int, dry: bool, stamp: str) -> None:
                 except Exception as e:
                     th.error = str(e)[:300]
                     word += _t(" **ошибка публикации:** {}", str(e)[:150])
-            out.append(f"| `{label(t)}` | {word} | {text.replace(chr(10), ' ').replace('|', '/')} |")
+            where = f"[`{label(t)}`]({t['url']})" if t.get("url") else f"`{label(t)}`"
+            out.append(f"| {where} | {word} | {util.linkify(text.replace(chr(10), ' '), repo.name).replace('|', '/')} |")
         for t in missing:
             out.append(_t("| `{}` | модель не дала решения | — |", label(t)))
         if diff:
             out += ["", _t("<details><summary>Диф</summary>"), "", "```diff", diff.rstrip(), "```", "</details>"]
-        out.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res.cost_usd, raw))
+        out.append(_t("\nСтоимость: ${:.2f}. Поток: {}", res.cost_usd, util.file_link(raw)))
     finally:
         if not keep:
             if not diff_path.exists():
                 d = wgit(ctx, "diff", *DIFF).stdout
                 if d:
                     diff_path.write_text(d, encoding="utf-8")
-                    out.append(_t("Диф до падения сохранён: `{}`.", diff_path))
+                    out.append(_t("Диф до падения сохранён: {}.", util.file_link(diff_path)))
             remove(repo, wt, ref)
 
 
@@ -497,7 +499,7 @@ def run(repo: Repo, numbers: list[int], dry: bool, stamp: str = "") -> FixRun:
     stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M%S")
     root = wt_root(repo)
     root.mkdir(parents=True, exist_ok=True)
-    result = FixRun([Fix(repo.name, n, _lines=[f"## {repo.name}#{n}"]) for n in numbers], state_dir("reports") / f"fix-{stamp}.md")
+    result = FixRun([Fix(repo.name, n, _lines=[f"## {util.pr_link(repo.name, n)}"]) for n in numbers], state_dir("reports") / f"fix-{stamp}.md")
 
     def safe(res: Fix):
         with PrLock(root / f"{res.number}.lock") as lk:

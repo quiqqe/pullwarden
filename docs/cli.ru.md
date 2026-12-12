@@ -147,7 +147,7 @@
 | `run` | Только у запусков; у остальных команд `null`. `status`: `done`, `partial`, `failed`, `timeout`, `interrupted` |
 | `result` | Данные команды, ниже. После сбоя — то, что успели сделать |
 | `error` | `{"code", "message"}` при кодах 2, 3, 4, 5, 130. Коды: `bad_request`, `bad_config`, `environment`, `busy`, `crash`, `timeout`, `interrupted`. При коде 1 пусто: подробности в `result` |
-| `report` | Markdown-отчёт |
+| `report` | Markdown-отчёт. PR, issue и коммиты в нём — ссылки на GitHub, сохранённые дифы и потоки агента — ссылки `file://` |
 
 Ключи и перечисления — английские при любом языке конфига; `message`, `detail` и текст отчёта — на языке конфига.
 

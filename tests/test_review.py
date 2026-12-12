@@ -419,7 +419,11 @@ class RunTest(FakeGh):
         self.assertEqual(eng.calls[0].mode, engines.Mode.REVIEW)  # ревью идёт только с правами на чтение
         self.assertEqual(eng.calls[0].workdir, self.wts[0])  # в своём worktree, а не в клоне человека
         self.assertFalse(os.path.exists(self.wts[0]))  # и он убран
-        self.assertIn("## o/r#7: PR 7", body)
+        self.assertIn("## [o/r#7](https://github.com/o/r/pull/7): PR 7", body)
+        self.assertIn("- o/r: в ревью [#7](https://github.com/o/r/pull/7)", body)
+        self.assertIn("# PR [#7](https://github.com/o/r/issues/7)\n", body)  # номера в тексте модели — тоже ссылки
+        self.assertIn("Поток: [`", body)
+        self.assertIn(".jsonl`](file://", body)
         self.assertIn("| комментарий #7 | OK |", body)
         self.assertIn("Стоимость: $0.50", body)
         self.assertNotIn("<<<", body)
@@ -440,7 +444,7 @@ class RunTest(FakeGh):
         body = review.run([REPO], {"o/r": [7]}, dry=True).report.read_text(encoding="utf-8")
         self.assertIn("**Проверено 1 PR: ✅ готово 0, ⏳ ждут 0, ❌ с доработками 1.**", body)
         self.assertIn("**Слей:** нечего", body)
-        self.assertIn("**Доработки:** o/r#7", body)
+        self.assertIn("**Доработки:** [o/r#7](https://github.com/o/r/pull/7)", body)
 
     def test_marks_seen_only_when_published_run(self):
         engines.get = lambda name: FakeEngine(text(COMMENT))
