@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pullwarden import blocks, engines, fix, github, review  # noqa: E402
+from pullwarden import blocks, engines, fix, github, i18n, review  # noqa: E402
 from pullwarden.config import Repo  # noqa: E402
 from pullwarden.engines import Result  # noqa: E402
 from pullwarden.publish import Outcome, publish  # noqa: E402
@@ -356,6 +356,14 @@ class PromptTest(unittest.TestCase):
         self.assertIn("вердикт ❌ → строка `<<<LABEL 7: Есть доработки>>>`", p)
         self.assertNotIn("✅ →", p)  # для незаданного лейбла строки нет — модель не выдаст «LABEL 7: —»
         self.assertIn("вопросы к lead", p)
+
+    def test_changed_verdict_requires_comment(self):
+        # повторное ревью: старые блокеры исправлены, новых находок нет, вердикт ❌ → ✅ — без COMMENT в PR висел бы ❌
+        for code, want in (("ru", "Вердикт сменился (например, ❌ → ✅) или часть прошлых находок исправлена — COMMENT\nобязателен"),
+                           ("en", "If the verdict changed (e.g. ❌ → ✅) or some\nearlier findings were fixed, COMMENT is required")):
+            i18n.set_lang(code)
+            self.addCleanup(i18n.set_lang, i18n.DEFAULT)
+            self.assertIn(want, review.prompt(Repo(name="o/r", path="/x"), node(7, "2026-01-01", "2026-01-02"), {"size": 10, "prev": "c" * 40}))
 
     def test_repeat_review_points_to_delta(self):
         p = review.prompt(Repo(name="o/r", path="/x"), node(7, "2026-01-01", "2026-01-02"), {"size": 10, "prev": "c" * 40})
