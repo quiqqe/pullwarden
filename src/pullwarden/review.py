@@ -295,7 +295,7 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: 
     raw.parent.mkdir(parents=True, exist_ok=True)
     r = Review(repo.name, n, pr.get("title", ""), ((pr.get("author") or {}).get("login") or ""),
                f"https://github.com/{repo.name}/pull/{n}", pr.get("headRefOid", ""), raw=str(raw))
-    lines = r._lines = [f"## {repo.name}#{n}: {pr['title']}", ""]
+    lines = r._lines = [f"## {util.pr_link(repo.name, n)}: {pr['title']}", ""]
     util.progress(_t("▶ ревью {}#{}", repo.name, n))
     wt, ref = str(gitws.wt_root(repo) / f"review-{n}"), f"refs/pullwarden/review-{n}"
     if os.path.exists(wt):
@@ -319,7 +319,7 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: 
     lines += [_t("_Не подключено: {}_", '; '.join(problems)), ""] if problems else []
     if res.error:
         r.status, r.error = "engine_error", res.error[:500]
-        lines += [_t("**Движок вернул ошибку:** {}", res.error[:500]), "", _t("Поток: `{}`", raw)]
+        lines += [_t("**Движок вернул ошибку:** {}", res.error[:500]), "", _t("Поток: {}", util.file_link(raw))]
         return r
     parsed = blocks.parse(res.text)
     out = Outcome()
@@ -327,7 +327,7 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: 
     r.findings = findings([i for i in parsed.inline if i.pr == n], [x for x in parsed.notes if x[0] == n])
     r.operations = [Operation(w, s, d) for w, s, d in out.ops]
     r.unposted = [what for what, _ in out.unposted]
-    lines += [parsed.text.strip(), "", _t("| Операция | Статус | Результат |"), "|---|---|---|"]
+    lines += [util.linkify(parsed.text.strip(), repo.name), "", _t("| Операция | Статус | Результат |"), "|---|---|---|"]
     lines += [f"| {w} | {_t(STATUS[s])} | {d.replace('|', '/')} |" for w, s, d in out.ops] or [_t("| — | — | записей не было |")]
     if res.subagents:
         lines += ["", _t("Субагенты ({} из {}): ", len(res.subagents), repo.subagents) + ", ".join(f"`{x}`" for x in res.subagents)]
@@ -338,7 +338,7 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: 
     lines += held_files(repo, n, out, stamp)
     for what, text in out.unposted:
         lines += ["", _t("<details><summary>Не опубликовано: {}</summary>", what), "", text.strip(), "", "</details>"]
-    lines.append(_t("\nСтоимость: ${:.2f}. Поток: `{}`", res.cost, raw))
+    lines.append(_t("\nСтоимость: ${:.2f}. Поток: {}", res.cost, util.file_link(raw)))
     r.verdict, r._answered = verdict(parsed.text), bool(parsed.text.strip())
     r._unread = unread_files(parsed.unread.get(n), info.get("patches", {}))
     if r._unread:
@@ -352,7 +352,7 @@ def summary(results: list[Review]) -> list[str]:
     by = {"✅": [], "⏳": [], "❌": [], "": []}
     for r in results:
         v = emoji[r.verdict]
-        by[v].append(f"{r.repo}#{r.number}" + (f" ({r.author})" if v == "❌" and r.author else ""))
+        by[v].append(util.pr_link(r.repo, r.number) + (f" ({r.author})" if v == "❌" and r.author else ""))
     jobs = results
     if not jobs:
         return []
@@ -387,7 +387,7 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
                 take, skip = candidates(repo, github.open_prs(repo.name, repo.label, state_dir("cache")), me, seen)
             result.skipped += skip
             util.progress(_t("{}: в ревью {}, пропущено {}", repo.name, len(take), len(skip)))
-            header.append(_t("- {}: в ревью {}", repo.name, ', '.join('#' + str(p['number']) for p in take) or _t("нет"))
+            header.append(_t("- {}: в ревью {}", repo.name, ', '.join(f"[#{p['number']}]({util.GH}/{repo.name}/pull/{p['number']})" for p in take) or _t("нет"))
                           + (_t("; пропущены: {}", '; '.join(w.detail for w in skip)) if skip else ""))
             jobs += [(repo, p) for p in take]
         with ThreadPoolExecutor(max_workers=PARALLEL) as ex:

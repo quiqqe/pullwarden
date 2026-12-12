@@ -173,8 +173,8 @@ EN = {
         "Skipped: a worktree of a previous run is left at `{}` (it may hold a commit whose push was rejected). Look at it with `git -C {} log -1` and remove it: `git -C {} worktree remove --force {}`.",
     "| Тред | Решение | Ответ |":
         "| Thread | Decision | Reply |",
-    "\nСтоимость: ${:.2f}. Поток: `{}`":
-        "\nCost: ${:.2f}. Stream: `{}`",
+    "\nСтоимость: ${:.2f}. Поток: {}":
+        "\nCost: ${:.2f}. Stream: {}",
     "файл не изменён":
         "the file was not changed",
     "правка не в строках треда":
@@ -187,8 +187,8 @@ EN = {
         "the model changed files, but no thread is confirmed as fixed: the edits are not committed",
     "**Правки не запушены, ответы не опубликованы:**":
         "**The edits were not pushed, the replies were not published:**",
-    "Диф сохранён: `{}`.":
-        "Diff saved: `{}`.",
+    "Диф сохранён: {}.":
+        "Diff saved: {}.",
     " (запись выключена)":
         " (writes are off)",
     "| `{}` | модель не дала решения | — |":
@@ -199,12 +199,12 @@ EN = {
         "The agent considers this fixed, but the file `{}` was not changed, please check by hand. Agent's note: {}",
     "Пропущен: в ветке симлинки за пределы worktree: ":
         "Skipped: the branch has symlinks pointing outside the worktree: ",
-    "**PR закрыт за время работы** ({}): ничего не запушено и не опубликовано. Диф: `{}`.":
-        "**The PR was closed during the work** ({}): nothing was pushed or published. Diff: `{}`.",
+    "**PR закрыт за время работы** ({}): ничего не запушено и не опубликовано. Диф: {}.":
+        "**The PR was closed during the work** ({}): nothing was pushed or published. Diff: {}.",
     "Ветку обновили за время работы ({} → {}): правки перенесены на новую версию.":
         "The branch was updated during the work ({} → {}): the edits were moved onto the new version.",
-    "**Ветку обновили за время работы** (head {}), и правки на новую версию не переносятся: ничего не запушено и не опубликовано. Диф: `{}`.":
-        "**The branch was updated during the work** (head {}) and the edits cannot be moved onto the new version: nothing was pushed or published. Diff: `{}`.",
+    "**Ветку обновили за время работы** (head {}), и правки на новую версию не переносятся: ничего не запушено и не опубликовано. Диф: {}.":
+        "**The branch was updated during the work** (head {}) and the edits cannot be moved onto the new version: nothing was pushed or published. Diff: {}.",
     " (не опубликован: файл изменился за время работы, перезапусти)":
         " (not published: the file changed during the work, run again)",
     "Агент счёл замечание исправленным, но изменённых под него файлов не назвал, проверь вручную. Пояснение агента: {}":
@@ -235,8 +235,8 @@ EN = {
         "{}: the edit broke a check: {}",
     " (не опубликован: проверки)":
         " (not published: checks)",
-    "Диф до падения сохранён: `{}`.":
-        "The diff before the failure is saved: `{}`.",
+    "Диф до падения сохранён: {}.":
+        "The diff before the failure is saved: {}.",
     "**Упал:** {}":
         "**Failed:** {}",
     "{}: ошибок {}":
@@ -599,8 +599,8 @@ EN = {
         "\n\nPermission denials in the summary: ",
     "# ПРОГОН СВОДКИ УПАЛ\n\n{}\n\nРевью при этом выполнено, его журнал ниже.":
         "# SUMMARY RUN FAILED\n\n{}\n\nThe review is done, its log is below.",
-    "{}\n\n## 7. Журнал ревью\n\nСводка: ${:.2f}. Полный отчёт ревью: `{}`\n\n":
-        "{}\n\n## 7. Review log\n\nSummary: ${:.2f}. Full review report: `{}`\n\n",
+    "{}\n\n## 7. Журнал ревью\n\nСводка: ${:.2f}. Полный отчёт ревью: {}\n\n":
+        "{}\n\n## 7. Review log\n\nSummary: ${:.2f}. Full review report: {}\n\n",
     "(пусто)":
         "(empty)",
     "сводка: {}":
@@ -817,8 +817,8 @@ EN = {
         "{}\n**🛡️ Pullwarden** · line comments: {}.",
     "**Движок вернул ошибку:** {}":
         "**The engine returned an error:** {}",
-    "Поток: `{}`":
-        "Stream: `{}`",
+    "Поток: {}":
+        "Stream: {}",
     ", без вердикта {}":
         ", no verdict {}",
     "; пропущены: {}":

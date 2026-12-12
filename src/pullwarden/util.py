@@ -1,5 +1,6 @@
 """Ход прогона, уведомления и открытие файлов — одинаково на macOS, Linux и Windows."""
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -8,6 +9,41 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from .i18n import _t
+
+GH = "https://github.com"
+# что linkify не трогает: код, готовые ссылки, <автоссылки> и голые URL
+_SKIP = re.compile(r"```.*?```|`[^`\n]*`|\[[^\]\n]*\]\([^)\s]*\)|<[^>\s]+>|https?://\S+", re.S)
+_REF = re.compile(r"(?<![\w/&])(?:([\w.-]+/[\w.-]+))?#(\d+)(?!\w)|(?<![\w/.-])([0-9a-f]{7,40})(?![\w-])")
+
+
+def pr_link(repo: str, n: int) -> str:
+    return f"[{repo}#{n}]({GH}/{repo}/pull/{n})"
+
+
+def commit_link(repo: str, sha: str) -> str:
+    return f"[`{sha[:10]}`]({GH}/{repo}/commit/{sha})"
+
+
+def file_link(path) -> str:
+    """Локальный файл отчёта ссылкой: кликается в просмотрщике markdown, путь виден целиком."""
+    return f"[`{path}`]({Path(path).absolute().as_uri()})"
+
+
+def linkify(text: str, repo: str = "") -> str:
+    """Ссылки в тексте модели: owner/name#N — всегда, #N и хэш коммита — если известен репозиторий. GitHub сам
+    перенаправит /issues/N на PR. Код, готовые ссылки и URL не трогаются, поэтому повторный вызов ничего не меняет."""
+    def ref(m: re.Match) -> str:
+        if m[3]:  # хэш: и буква, и цифра — иначе это число или слово
+            return f"[`{m[3]}`]({GH}/{repo}/commit/{m[3]})" if repo and not m[3].isdigit() and not m[3].isalpha() else m[0]
+        where = m[1] or repo
+        return f"[{m[0]}]({GH}/{where}/issues/{m[2]})" if where else m[0]
+
+    out, pos = [], 0
+    for m in _SKIP.finditer(text):
+        out += [_REF.sub(ref, text[pos:m.start()]), m[0]]
+        pos = m.end()
+    return "".join(out) + _REF.sub(ref, text[pos:])
+
 
 _lock = threading.Lock()
 _progress: Path | None = None

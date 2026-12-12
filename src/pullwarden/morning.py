@@ -119,7 +119,7 @@ def run(cfg: Config, weekly: bool | None, dry: bool, stamp: str = "") -> Morning
     finally:
         if token_file:
             os.unlink(token_file)
-    report.write_text(_t("{}\n\n## 7. Журнал ревью\n\nСводка: ${:.2f}. Полный отчёт ревью: `{}`\n\n", body, cost, review_report)
+    report.write_text(_t("{}\n\n## 7. Журнал ревью\n\nСводка: ${:.2f}. Полный отчёт ревью: {}\n\n", util.linkify(body, cfg.repos[0].name if len(cfg.repos) == 1 else ""), cost, util.file_link(review_report))
                       + review_text.split("\n", 1)[1] + "\n", encoding="utf-8")
     result.summary, result.summary_error, result.summary_cost_usd = body, failed, cost
     if failed:

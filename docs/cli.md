@@ -148,7 +148,7 @@ The same for every command:
 | `run` | Runs only; `null` for other commands. `status`: `done`, `partial`, `failed`, `timeout`, `interrupted` |
 | `result` | The command's data, below. After a failure, what was done before it |
 | `error` | `{"code", "message"}` for exit codes 2, 3, 4, 5, 130. Codes: `bad_request`, `bad_config`, `environment`, `busy`, `crash`, `timeout`, `interrupted`. Empty for code 1: the details are in `result` |
-| `report` | The Markdown report |
+| `report` | The Markdown report. PRs, issues and commits in it are links to GitHub, saved diffs and agent streams are `file://` links |
 
 Keys and enumerations are English whatever the config language; `message`, `detail` and report text follow the
 config language.
