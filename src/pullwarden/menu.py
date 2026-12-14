@@ -502,7 +502,7 @@ def reviewed_cell(repo: config.Repo, p: dict, me: str, seen: dict) -> str:
     комментария pullwarden — повторное ревью без новых находок комментария не оставляет, дата одна врала бы."""
     from .review import _reviewed_at, seen_head
     if p.get("headRefOid") and seen_head(seen, f"{repo.name}#{p['number']}") == p["headRefOid"]:
-        return _t("проверен")
+        return _t("не дочитан") if seen[f"{repo.name}#{p['number']}"].get("unread") else _t("проверен")
     return _reviewed_at(p, me, repo.marker)[:10] or "—"
 
 

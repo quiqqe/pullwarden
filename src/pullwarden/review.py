@@ -43,7 +43,8 @@ def seen_path() -> Path:
 
 
 def load_seen() -> dict:
-    """{"owner/name#7": {"head": SHA, "unread": [пути] | None}} — какой head PR pullwarden уже проверил и что не дочитал
+    """{"owner/name#7": {"head": SHA, "unread": [пути] | None, "stuck": True?}} — какой head PR pullwarden уже проверил,
+    что не дочитал и не застрял ли (повтор на том же head ничего не дочитал)
     (None — неизвестно: модель не сказала или запись старого формата, просто SHA)."""
     try:
         raw = json.loads(seen_path().read_text(encoding="utf-8"))
@@ -80,7 +81,8 @@ def candidates(repo: Repo, nodes: list[dict], me: str, seen: dict | None = None)
 
 
 def skip_reason(repo: Repo, p: dict, me: str, seen: dict) -> Skipped | None:
-    """Почему PR не брать в ревью сейчас: draft, лейбл из skip_labels, этот head уже проверен; None — брать."""
+    """Почему PR не брать в ревью сейчас: draft, лейбл из skip_labels, этот head уже проверен целиком (или повтор
+    ничего не дочитал — stuck); None — брать."""
     n, labels = p["number"], {l["name"] for l in p["labels"]["nodes"]}
     last = (p.get("commits") or {}).get("nodes") or []
     committed = last[0]["commit"]["committedDate"] if last else ""
@@ -89,7 +91,11 @@ def skip_reason(repo: Repo, p: dict, me: str, seen: dict) -> Skipped | None:
         return Skipped(repo.name, n, "draft", f"#{n} draft")
     if labels & set(repo.skip_labels):
         return Skipped(repo.name, n, "label", _t("#{} лейбл {}", n, ', '.join(sorted(labels & set(repo.skip_labels)))))
-    if seen_head(seen, f"{repo.name}#{n}") == p["headRefOid"]:
+    rec = seen.get(f"{repo.name}#{n}", {})
+    if rec.get("head") == p["headRefOid"] and rec.get("stuck"):
+        return Skipped(repo.name, n, "already_reviewed", _t("#{} head {} проверен не полностью: повтор ничего не дочитал",
+                                                            n, p['headRefOid'][:7]))
+    if rec.get("head") == p["headRefOid"] and not rec.get("unread"):  # не дочитан — следующий прогон дочитает
         return Skipped(repo.name, n, "already_reviewed", _t("#{} head {} уже проверен", n, p['headRefOid'][:7]))
     if f"{repo.name}#{n}" not in seen and reviewed and committed <= reviewed:
         return Skipped(repo.name, n, "no_new_commits", _t("#{} без новых коммитов с ревью {}", n, reviewed[:10]))
@@ -135,9 +141,12 @@ def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents:
                   if any(labels.values()) else _t("Лейблы в этом репозитории не задаются — блоки LABEL не выводи."))
     size = info.get("size") or (pr.get("additions") or 0) + (pr.get("deletions") or 0)
     big = size > repo.big_pr_lines
-    big_note = _t("\nPR большой ({} строк): diff.patch и длинные файлы читай частями (offset и limit), но до конца — "
-                  "ничего не пропускай. Что не успел прочитать, перечисли в COVERAGE путями файлов PR, а не строками diff.patch.\n", size) if big else ""
     prev = info.get("prev", "")
+    big_note = "" if not big else _t(
+        "\nPR большой ({} строк): delta.patch, файлы из unread.txt и длинные файлы читай частями (offset и limit), но до "
+        "конца. Что не успел прочитать, перечисли в COVERAGE путями файлов PR, а не строками патча.\n", size) if prev else _t(
+        "\nPR большой ({} строк): diff.patch и длинные файлы читай частями (offset и limit), но до конца — "
+        "ничего не пропускай. Что не успел прочитать, перечисли в COVERAGE путями файлов PR, а не строками diff.patch.\n", size)
     delta_note = _t("\n## Повторное ревью\n\nЭтот PR уже проверялся на PRSHA `{}`, его находки — в comments.json. Весь PR "
                     "заново не перепроверяй, проверь:\n"
                     "1. `.pullwarden-pr/delta.patch` — изменения файлов PR с `{}` до PRSHA — целиком, вместе с вызывающими, "
@@ -159,6 +168,7 @@ def prompt(repo: Repo, pr: dict, info: dict | None = None, me: str = "", agents:
     return _custom(text, repo) if repo.review_prompt or repo.review_extra else text
 
 
+PATHS_PER_CALL = 100  # ponytail: при путях длиннее ~300 символов пачку надо мельчить
 DATA = ".pullwarden-pr"  # данные PR в worktree: модель читает их файлами, команд у неё нет
 
 
@@ -231,12 +241,15 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str, prev: dict | None = None) -
     result = {"base": base, "mb": mb, "size": (pr.get("additions") or 0) + (pr.get("deletions") or 0),
               "patches": {"diff.patch": patch_files(diff, files)}}
     old, unread = (prev or {}).get("head", ""), (prev or {}).get("unread")
-    if old and old != head and unread is not None and files \
-            and gitws.wgit(ctx, "merge-base", "--is-ancestor", old, head).returncode == 0:
-        # история не переписана: проверено всё до old, кроме unread; переписана (force push) — полное ревью
-        delta = gitws.wgit(ctx, "--literal-pathspecs", "diff", *gitws.DIFF, f"{old}..{head}", "--", *files, check=True).stdout
+    if old and unread is not None and files and (old == head and unread or old != head and gitws.wgit(
+            ctx, "merge-base", "--is-ancestor", old, head).returncode == 0):
+        # история не переписана: проверено всё до old, кроме unread; переписана (force push) — полное ревью.
+        # old == head — дочитывание: дельты нет, только unread
+        # пути пачками: командная строка Windows — не длиннее 32767 символов, а у большого PR тысячи файлов
+        delta = "".join(gitws.wgit(ctx, "--literal-pathspecs", "diff", *gitws.DIFF, f"{old}..{head}", "--",
+                                   *files[i:i + PATHS_PER_CALL], check=True).stdout for i in range(0, len(files), PATHS_PER_CALL))
         moved = {p for p in gitws.wgit(ctx, "diff", "--name-only", "-z", f"{old}..{head}", check=True).stdout.split("\0") if p}
-        (data / "delta.patch").write_text(delta, encoding="utf-8")
+        (data / "delta.patch").write_text(delta or _t("нет\n"), encoding="utf-8")
         result["patches"]["delta.patch"] = patch_files(delta, files)
         upstream = sorted(moved - set(files))
         (data / "upstream.txt").write_text("\n".join(upstream) + "\n" if upstream else _t("нет\n"), encoding="utf-8")
@@ -347,8 +360,14 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: 
     # следующий прогон проверит снова
     r.verdict, r._answered = verdict(parsed.text), bool(parsed.text.strip()) and not out.comment_failed
     r._unread = unread_files(parsed.unread.get(n), info.get("patches", {}))
-    if r._unread:
-        lines += ["", _t("Не дочитано ({}), следующее ревью начнёт с этого: ", len(r._unread)) + ", ".join(f"`{x}`" for x in r._unread)]
+    before = (prev or {}).get("unread") if (prev or {}).get("head") == r.head else None
+    r._stuck = bool(before and r._unread and set(r._unread) >= set(before))
+    if r._stuck:
+        lines += ["", _t("Не дочитано ({}), и повторное ревью не дочитало ничего из прошлого списка — сам этот head "
+                         "больше не берётся. Проверь эти файлы сам или разбей PR; повторить: `pullwarden review {}`. Файлы: ",
+                         len(r._unread), f"{repo.name}#{n}") + ", ".join(f"`{x}`" for x in r._unread)]
+    elif r._unread:
+        lines += ["", _t("Не дочитано ({}), следующий прогон дочитает: ", len(r._unread)) + ", ".join(f"`{x}`" for x in r._unread)]
     return r
 
 
@@ -404,7 +423,7 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
             with lock:  # запись сразу за публикацией: оборванный прогон не оплатит этот PR повторно
                 result.reviews.append(r)
                 if not dry and r._answered:  # сухой прогон ничего не опубликовал — head не считается проверенным
-                    mark_seen({f"{r.repo}#{r.number}": {"head": r.head, "unread": r._unread}})
+                    mark_seen({f"{r.repo}#{r.number}": {"head": r.head, "unread": r._unread} | ({"stuck": True} if r._stuck else {})})
         with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
             for _ in ex.map(job, jobs):  # map при исключении снимает ещё не начатые PR
                 pass

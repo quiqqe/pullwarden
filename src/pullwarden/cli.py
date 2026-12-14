@@ -328,7 +328,7 @@ def cmd_prs(args) -> int:
     if args.json:
         return _answer(args, {"prs": rows})
     for x in rows:
-        checked = _t("проверен") if x["reviewed_head"] == x["head"] else _t("ревью {}", x["reviewed_at"][:10]) if x["reviewed_at"] else ""
+        checked = (_t("не дочитан") if x["unread"] else _t("проверен")) if x["reviewed_head"] == x["head"] else _t("ревью {}", x["reviewed_at"][:10]) if x["reviewed_at"] else ""
         print(f"{x['repo']}#{x['number']:<6} {'draft' if x['draft'] else '':<5} {x['author']:<14} {x['status_label'] or '—':<14} "
               f"{checked:<18} {x['title']}")
     return 0

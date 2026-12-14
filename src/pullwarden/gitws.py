@@ -44,7 +44,8 @@ def sh(*cmd, cwd=None, check=False, inp=None):
 
 
 def wgit(ctx, *args, check=False, inp=None):
-    return sh("git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", f"--git-dir={ctx['gitdir']}",
+    return sh("git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false",
+              f"--git-dir={ctx['gitdir']}",
               f"--work-tree={ctx['wt']}", *args, cwd=ctx["wt"], check=check, inp=inp)
 
 

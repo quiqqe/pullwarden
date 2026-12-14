@@ -271,7 +271,7 @@
 
 | Команда | `result` |
 |---|---|
-| `prs` | `{"prs": [{"repo", "number", "title", "author", "draft", "created_at", "updated_at", "head", "labels", "status_label", "reviewed_at", "reviewed_head", "url"}]}`. Нынешний head проверен, если `head == reviewed_head` |
+| `prs` | `{"prs": [{"repo", "number", "title", "author", "draft", "created_at", "updated_at", "head", "labels", "status_label", "reviewed_at", "reviewed_head", "unread", "url"}]}`. Нынешний head проверен, если `head == reviewed_head`; непустой `unread` (файлы, которые ревью не дочитало) — проверен не полностью, следующий прогон дочитает |
 | `runs` | `{"runs": [{"id", "kind", "status", "started_at", "finished_at", "dry", "exit_code", "report"}]}`. В `status` есть ещё `running`; у прогонов до появления JSON-итогов — `unknown` и `exit_code: null` |
 | `report ID --json` | Сохранённый документ этого прогона как есть |
 | `doctor` | `{"config": true, "checks": [{"what", "ok", "hint"}]}` |

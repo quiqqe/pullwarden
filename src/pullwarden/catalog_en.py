@@ -791,8 +791,14 @@ EN = {
         "changes since {}",
     "нет\n":
         "none\n",
-    "Не дочитано ({}), следующее ревью начнёт с этого: ":
-        "Not read to the end ({}), the next review starts from this: ",
+    "Не дочитано ({}), следующий прогон дочитает: ":
+        "Not read to the end ({}), the next run will finish it: ",
+    "Не дочитано ({}), и повторное ревью не дочитало ничего из прошлого списка — сам этот head больше не берётся. Проверь эти файлы сам или разбей PR; повторить: `pullwarden review {}`. Файлы: ":
+        "Not read to the end ({}), and the repeat review read nothing from the earlier list, so runs no longer take this head by themselves. Check these files yourself or split the PR; to retry: `pullwarden review {}`. Files: ",
+    "#{} head {} проверен не полностью: повтор ничего не дочитал":
+        "#{} head {} reviewed partly: the repeat read nothing more",
+    "\nPR большой ({} строк): delta.patch, файлы из unread.txt и длинные файлы читай частями (offset и limit), но до конца. Что не успел прочитать, перечисли в COVERAGE путями файлов PR, а не строками патча.\n":
+        "\nThe PR is large ({} lines): read delta.patch, the files in unread.txt and long files in parts (offset and limit), but to the end. List whatever you did not manage to read in COVERAGE as PR file paths, not patch lines.\n",
     "полностью":
         "in full",
     ", вопросы к {}":
@@ -913,6 +919,8 @@ EN = {
         "fix takes PRs of one repository per call",
     "проверен":
         "reviewed",
+    "не дочитан":
+        "partly read",
     "время: 90s, 30m или 1h, а не «{}»":
         "time like 90s, 30m or 1h, not \"{}\"",
     "ВРЕМЯ":

@@ -50,6 +50,7 @@ class Review:
     _lines: list[str] = field(default_factory=list)
     _answered: bool = False  # модель выдала отчёт и общий комментарий не упал — head считается проверенным
     _unread: list[str] | None = None  # что модель не дочитала; None — блока COVERAGE не было
+    _stuck: bool = False  # повтор на том же head не дочитал ничего из прошлого списка
 
     @property
     def failed(self) -> bool:

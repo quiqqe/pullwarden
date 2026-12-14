@@ -338,6 +338,34 @@ class SeenShaTest(unittest.TestCase):
         self.assertIn("#2 head same2 уже проверен", " | ".join(s.detail for s in skip))
 
 
+class PartialTest(unittest.TestCase):
+    def test_unread_head_taken_again_until_stuck(self):
+        # не дочитан — следующий прогон дочитывает; повтор ничего не дочитал — больше сам не берёт
+        repo, p = Repo(name="o/r", path="/x"), node(7, "2026-01-01", "2026-01-02")
+        take, _ = review.candidates(repo, [p], "me", seen={"o/r#7": {"head": HEAD, "unread": ["big.php"]}})
+        self.assertEqual([x["number"] for x in take], [7])
+        take, skip = review.candidates(repo, [p], "me", seen={"o/r#7": {"head": HEAD, "unread": ["big.php"], "stuck": True}})
+        self.assertEqual((take, [s.reason for s in skip]), ([], ["already_reviewed"]))
+        self.assertIn("проверен не полностью", skip[0].detail)
+        take, _ = review.candidates(repo, [p], "me", seen={"o/r#7": {"head": HEAD, "unread": []}})
+        self.assertEqual(take, [])  # дочитан целиком
+
+    def test_big_repeat_review_reads_delta_not_whole_pr(self):
+        repo = Repo(name="o/r", path="/x", big_pr_lines=100)
+        p = review.prompt(repo, node(7, "2026-01-01", "2026-01-02"), {"size": 3000, "prev": "c" * 40})
+        self.assertIn("delta.patch, файлы из unread.txt и длинные файлы читай частями", p)
+        self.assertNotIn("ничего не пропускай", p)  # противоречило бы «весь PR заново не перепроверяй»
+        self.assertIn("ничего не пропускай", review.prompt(repo, node(7, "2026-01-01", "2026-01-02"), {"size": 3000}))
+
+    def test_listing_marks_unread_head(self):
+        from pullwarden import prs
+        orig = github.open_prs
+        github.open_prs = lambda *a: [dict(node(7, "2026-01-01", "2026-01-02"), title="t", updatedAt="2026-01-02")]
+        self.addCleanup(setattr, github, "open_prs", orig)
+        row = prs.listing(Repo(name="o/r", path="/x"), "me", {"o/r#7": {"head": HEAD, "unread": ["big.php"]}})[0]
+        self.assertEqual((row["reviewed_head"], row["unread"]), (HEAD, ["big.php"]))
+
+
 class PromptTest(unittest.TestCase):
     def test_renders_with_shas_and_rules(self):
         p = review.prompt(Repo(name="o/r", path="/x", rules=["CLAUDE.md"]), node(7, "2026-01-01", "2026-01-02"))
@@ -464,10 +492,30 @@ class RunTest(FakeGh):
     def test_coverage_saved_and_passed_to_next_review(self):
         engines.get = lambda name: FakeEngine(text(COMMENT) + "\n<<<COVERAGE 7>>>\nbig.php — с 900-й строки\n<<<END>>>")
         body = review.run([REPO], {"o/r": [7]}, dry=False).report.read_text(encoding="utf-8")
-        self.assertIn("Не дочитано (1), следующее ревью начнёт с этого: `big.php`", body)
+        self.assertIn("Не дочитано (1), следующий прогон дочитает: `big.php`", body)
         self.assertEqual(review.load_seen(), {"o/r#7": {"head": HEAD, "unread": ["big.php"]}})
         review.run([REPO], {"o/r": [7]}, dry=False)
         self.assertEqual(self.prev[-1], {"head": HEAD, "unread": ["big.php"]})  # prepare получил прошлую запись
+
+    def test_unread_finished_by_next_run_or_marked_stuck(self):
+        cov = lambda *paths: text(COMMENT) + "\n<<<COVERAGE 7>>>\n" + ("\n".join(paths) or "всё") + "\n<<<END>>>"
+        engines.get = lambda name: FakeEngine(cov("a.php", "b.php"))
+        review.run([REPO], {"o/r": [7]}, dry=False)
+        engines.get = lambda name: FakeEngine(cov("b.php"))  # дочитал a.php — продвинулся
+        again = review.run([REPO], {"o/r": [7]}, dry=False, if_new=True)
+        self.assertEqual([r.number for r in again.reviews], [7])
+        self.assertEqual(self.prev[-1], {"head": HEAD, "unread": ["a.php", "b.php"]})
+        self.assertEqual(review.load_seen()["o/r#7"], {"head": HEAD, "unread": ["b.php"]})
+        engines.get = lambda name: FakeEngine(cov("b.php"))  # ничего не дочитал — застрял
+        body = review.run([REPO], {"o/r": [7]}, dry=False, if_new=True).report.read_text(encoding="utf-8")
+        self.assertTrue(review.load_seen()["o/r#7"]["stuck"])
+        self.assertIn("повторное ревью не дочитало ничего из прошлого списка", body)
+        self.assertIn("`pullwarden review o/r#7`", body)
+        last = review.run([REPO], {"o/r": [7]}, dry=False, if_new=True)
+        self.assertEqual([s.reason for s in last.skipped], ["already_reviewed"])  # платить в третий раз не за что
+        engines.get = lambda name: FakeEngine(cov())  # человек повторил вручную, дочитано всё
+        review.run([REPO], {"o/r": [7]}, dry=False)
+        self.assertEqual(review.load_seen()["o/r#7"], {"head": HEAD, "unread": []})
 
     def test_coverage_patch_ranges_become_files(self):
         # модель отчиталась строками diff.patch: в отчёт и в запись идут файлы этих строк, а не номера строк патча
@@ -477,7 +525,7 @@ class RunTest(FakeGh):
                                                                "diff.patch:95-120\nd.php — целиком\n<<<END>>>")
         body = review.run([REPO], {"o/r": [7]}, dry=False).report.read_text(encoding="utf-8")
         self.assertEqual(review.load_seen()["o/r#7"]["unread"], ["a.php", "b.php", "c.php", "d.php"])
-        self.assertIn("Не дочитано (4), следующее ревью начнёт с этого: `a.php`, `b.php`, `c.php`, `d.php`", body)
+        self.assertIn("Не дочитано (4), следующий прогон дочитает: `a.php`, `b.php`, `c.php`, `d.php`", body)
 
     def test_seen_written_per_pr_so_abort_keeps_published(self):
         # #7 опубликован, на #8 прогон оборван: #7 записан, повторный прогон его не оплачивает
@@ -677,6 +725,42 @@ class PrepareTest(FakeGh):
         self.assertEqual((data / "upstream.txt").read_text(), "lib.php\n")  # но назван, чтобы проверить совместимость
         self.assertEqual((data / "unread.txt").read_text(), "new.php\n")
         self.assertIn("+$old = 3;", (data / "diff.patch").read_text())  # полный диф PR остаётся для справки
+
+    def test_same_head_with_unread_reads_only_unread(self):
+        info, data = self._prepare(self.head, {"head": self.head, "unread": ["new.php"]})
+        self.assertEqual(info["prev"], self.head)
+        self.assertEqual((data / "delta.patch").read_text(), "нет\n")  # новых изменений нет
+        self.assertEqual((data / "unread.txt").read_text(), "new.php\n")
+
+    def test_delta_same_when_paths_split_into_calls(self):
+        # пути — пачками (лимит командной строки Windows); результат тот же, что одним вызовом
+        head1, _ = self.head, self._second_round()
+        remote = os.path.join(self.tmp, "gh", "o", "r.git")
+        git("switch", "-q", "feature", cwd=self.clone)
+        Path(self.clone, "new.php").write_text("<?php\n$n = 1;\n")
+        git("commit", "-qam", "second file", cwd=self.clone)
+        git("push", "-q", remote, "HEAD:refs/heads/feature", cwd=self.clone)
+        head2 = git("rev-parse", "HEAD", cwd=self.clone)
+        git("switch", "-q", "main", cwd=self.clone)
+        whole = self._prepare(head2, {"head": head1, "unread": []})[1].joinpath("delta.patch").read_text()
+        review.gitws.remove(Repo(name="o/r", path=self.clone), os.path.join(self.tmp, "wt"), "refs/pullwarden/review-7")
+        orig, review.PATHS_PER_CALL = review.PATHS_PER_CALL, 1
+        self.addCleanup(setattr, review, "PATHS_PER_CALL", orig)
+        self.assertEqual(self._prepare(head2, {"head": head1, "unread": []})[1].joinpath("delta.patch").read_text(), whole)
+        self.assertEqual(whole.count("diff --git "), 2)
+
+    def test_non_ascii_path_kept_in_patch_map(self):
+        remote = os.path.join(self.tmp, "gh", "o", "r.git")
+        git("switch", "-q", "feature", cwd=self.clone)
+        Path(self.clone, "отчёт.php").write_text("<?php\n")
+        git("add", ".", cwd=self.clone)
+        git("commit", "-qm", "ru", cwd=self.clone)
+        git("push", "-q", remote, "HEAD:refs/heads/feature", cwd=self.clone)
+        head = git("rev-parse", "HEAD", cwd=self.clone)
+        git("switch", "-q", "main", cwd=self.clone)
+        info, _ = self._prepare(head, None)
+        self.assertIn("отчёт.php", [p for _, p in info["patches"]["diff.patch"]])
+        self.assertNotIn("", [p for _, p in info["patches"]["diff.patch"]])
 
     def test_patch_line_map_names_files(self):
         head1, head2 = self.head, self._second_round()
