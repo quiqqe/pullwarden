@@ -166,6 +166,7 @@ Uninstalling keeps your config, reports and cache:
 | `pullwarden review 123 owner/name#45` | Reviews exactly these PRs (a number, `owner/name#N` or a PR link) |
 | `pullwarden review --all` | Reviews PRs with a new head since the last review |
 | `pullwarden fix 123` | Resolves review threads: edits, push, replies |
+| `pullwarden auto 123 --rounds 3` | Review and fix in rounds until ready to merge (`--until-ready`) or N rounds |
 | `pullwarden morning` | Full run: review, tracker, weekly metrics, report |
 | `pullwarden prs` · `runs` | Open PRs and whether they are reviewed · recent runs |
 | `pullwarden watch` · `report [ID]` | Follows the current run · opens a report |

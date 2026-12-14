@@ -250,7 +250,8 @@ class ParityTest(unittest.TestCase):
 
     def test_every_menu_action_is_a_command(self):
         from pullwarden import menu
-        picks = {"pick-review": ["review", "o/r#1"], "pick-fix": ["fix", "o/r#1"], "pick-fix-dry": ["fix", "o/r#1", "--dry"]}
+        picks = {"pick-review": ["review", "o/r#1"], "pick-fix": ["fix", "o/r#1"], "pick-fix-dry": ["fix", "o/r#1", "--dry"],
+                 "pick-auto": ["auto", "o/r#1"]}
         for title, action in menu.ACTIONS:
             argv = action if isinstance(action, list) else picks[action]
             args = cli.parser().parse_args(argv)  # не разобралась — SystemExit, тест упадёт

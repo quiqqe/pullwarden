@@ -118,7 +118,7 @@ def need(cmd: str, cfg: Config, repos: list[Repo]) -> list[Check]:
     checks = [tool("git"), gh_auth()]
     for r in repos:
         checks += repo_checks(r)
-        if cmd == "fix":
+        if cmd in ("fix", "auto"):
             checks += fix_checks(r)
     if cmd == "morning":
         checks += tracker_checks(cfg)

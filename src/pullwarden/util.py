@@ -270,13 +270,13 @@ def runs(reports: Path, limit: int = 20) -> list[dict]:
     return out
 
 
-def timeout(o: RunOutcome) -> None:
-    o.status, o.error, o.finished_at = "timeout", {"code": "timeout", "message": _t("прогон дольше {} мин", RUN_TIMEOUT // 60)}, _now()
+def timeout(o: RunOutcome, limit: int = RUN_TIMEOUT) -> None:
+    o.status, o.error, o.finished_at = "timeout", {"code": "timeout", "message": _t("прогон дольше {} мин", limit // 60)}, _now()
 
 
-def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) -> RunOutcome:
-    """Прогон под замком, с caffeinate, общим таймаутом и отчётом «ПРОГОН УПАЛ» при любой ошибке. body(stamp) возвращает
-    результат с .report (или путь к отчёту); итог пишется в reports/<id>.json при любом исходе."""
+def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False, limit: int = RUN_TIMEOUT) -> RunOutcome:
+    """Прогон под замком, с caffeinate, общим таймаутом (limit секунд) и отчётом «ПРОГОН УПАЛ» при любой ошибке.
+    body(stamp) возвращает результат с .report (или путь к отчёту); итог пишется в reports/<id>.json при любом исходе."""
     import traceback
     lock = RunLock(lock_path(reports))
     acquire(lock, wait)
@@ -292,11 +292,11 @@ def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) 
         # спрятанный .opencode — прогон дойдёт до отчёта сам. Выход силой — только если и это не помогло за 2 минуты
         from .engines._proc import kill_all
         timed_out.set()
-        progress(_t("✗ прогон дольше {} мин: останавливаю агентов ({})", RUN_TIMEOUT // 60, kill_all()))
+        progress(_t("✗ прогон дольше {} мин: останавливаю агентов ({})", limit // 60, kill_all()))
         notify("pullwarden", _t("Прогон {} оборван по таймауту", kind))
 
         def hard_exit():
-            timeout(o)
+            timeout(o, limit)
             try:
                 write_outcome(reports, o, envelope(o))
             except (OSError, TypeError, ValueError):
@@ -307,7 +307,7 @@ def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) 
         hard.daemon = True
         hard.start()
 
-    timer = threading.Timer(RUN_TIMEOUT, overtime)  # после замка: ожидание не съедает время прогона
+    timer = threading.Timer(limit, overtime)  # после замка: ожидание не съедает время прогона
     timer.daemon = True
     timer.start()
     try:
@@ -333,7 +333,7 @@ def guarded(kind: str, reports: Path, body, wait: float = 0, dry: bool = False) 
         o.error = {"code": "interrupted" if interrupted else "crash", "message": f"{type(e).__name__}: {e}"}
     finally:
         if timed_out.is_set():
-            timeout(o)
+            timeout(o, limit)
         o.finished_at = _now()
         timer.cancel()
         try:

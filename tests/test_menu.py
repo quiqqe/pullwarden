@@ -416,7 +416,8 @@ class PickedRunTest(unittest.TestCase):
         from unittest import mock
         repo = menu.config.Repo(name="o/r", path="/tmp")
         cfg = menu.config.Config(repos=[repo], schedule=menu.config.Schedule(), path=Path("/tmp/c.toml"))
-        for action, want in (("pick-review", ["review"]), ("pick-fix", ["fix"]), ("pick-fix-dry", ["fix", "--dry"])):
+        for action, want in (("pick-review", ["review"]), ("pick-fix", ["fix"]), ("pick-fix-dry", ["fix", "--dry"]),
+                             ("pick-auto", ["auto"])):
             with mock.patch.object(menu.curses, "wrapper", side_effect=[action, repo, [5], None]), \
                     mock.patch.object(menu.config, "load", return_value=cfg), \
                     mock.patch.object(menu.config, "config_path", return_value=Path("/tmp")), \

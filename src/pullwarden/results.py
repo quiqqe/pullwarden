@@ -132,6 +132,40 @@ class FixRun:
 
 
 @dataclass
+class AutoPr:
+    repo: str
+    number: int
+    title: str = ""
+    outcome: str = "running"  # ready | waiting | no_verdict | review_failed | closed | stuck | fix_failed | rounds_exhausted | running
+    rounds: int = 0
+    verdict: str = "none"     # вердикт последнего ревью
+    commits: list[str] = field(default_factory=list)
+
+
+@dataclass
+class AutoRound:
+    number: int
+    review: ReviewRun
+    fix: FixRun | None = None
+
+
+@dataclass
+class AutoRun:
+    limit: int  # 0 — до готовности (не больше auto.MAX_ROUNDS)
+    prs: list[AutoPr] = field(default_factory=list)
+    rounds: list[AutoRound] = field(default_factory=list)
+    report: Path | None = None
+
+    @property
+    def cost_usd(self) -> float:
+        return round(sum(r.review.cost_usd + (r.fix.cost_usd if r.fix else 0) for r in self.rounds), 4)
+
+    @property
+    def failed(self) -> bool:
+        return any(r.review.failed or (r.fix and r.fix.failed) for r in self.rounds)
+
+
+@dataclass
 class MorningRun:
     review: ReviewRun
     summary: str = ""

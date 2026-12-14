@@ -221,11 +221,11 @@ def cmd_review(args) -> int:
     return _run("review", args, lambda stamp: review.run(repos, found, args.dry, stamp, if_new=args.if_new))
 
 
-def _run(kind: str, args, body) -> int:
+def _run(kind: str, args, body, limit: int = RUN_TIMEOUT) -> int:
     """Прогон под guarded: путь к отчёту (или JSON), --open, код выхода по исходу (util.EXIT)."""
     from . import util
     from .review import state_dir
-    o = util.guarded(kind, state_dir("reports"), body, wait=args.wait, dry=args.dry)
+    o = util.guarded(kind, state_dir("reports"), body, wait=args.wait, dry=args.dry, limit=limit)
     if args.json:
         print(json.dumps(util.envelope(o), ensure_ascii=False, indent=1))
     else:
@@ -255,6 +255,39 @@ def cmd_fix(args) -> int:
     repo = cfg.repo(name)
     preflight.require("fix", cfg, [repo])
     return _run("fix", args, lambda stamp: fix.run(repo, numbers, args.dry, stamp))
+
+
+def _rounds(args) -> int:
+    """Сколько кругов: --rounds N, --until-ready (0) или вопрос в терминале — так спрашивает и меню."""
+    if args.rounds or args.until_ready:
+        return args.rounds or 0
+    if args.json or not sys.stdin.isatty():
+        raise ValueError(_t("укажи --rounds N (не больше N кругов) или --until-ready (до готовности)"))
+    from .auto import MAX_ROUNDS
+    while True:
+        text = input(_t("Сколько кругов «ревью → решение»? Число — не больше стольких, Enter — до готовности (не больше "
+                        "{}): ", MAX_ROUNDS)).strip()
+        if not text:
+            return 0
+        if text.isdigit() and int(text) > 0:
+            return int(text)
+        print(_t("нужно целое больше нуля или пусто"))
+
+
+def cmd_auto(args) -> int:
+    from . import auto, preflight, prs
+    cfg = _load()
+    found = prs.parse(cfg, _targets(args), args.repo or "")
+    if not found:
+        raise ValueError(_t("укажи PR: 123, owner/name#123 или ссылку"))
+    if len(found) > 1:
+        raise ValueError(_t("auto за один вызов — PR одного репозитория"))
+    name, numbers = next(iter(found.items()))
+    repo = cfg.repo(name)
+    rounds = _rounds(args)
+    preflight.require("auto", cfg, [repo])
+    limit = RUN_TIMEOUT * (rounds or auto.MAX_ROUNDS)  # потолок прогона — на каждый круг, а не на все
+    return _run("auto", args, lambda stamp: auto.run(repo, numbers, rounds, args.dry, stamp), limit)
 
 
 def cmd_morning(args) -> int:
@@ -406,7 +439,7 @@ def _text(args, text: str) -> int:
 
 
 HELP_GROUPS = [
-    ("Запуски", ["review", "fix", "morning"]),
+    ("Запуски", ["review", "fix", "auto", "morning"]),
     ("Что происходит", ["prs", "runs", "report", "watch", "doctor"]),
     ("Настройки", ["config", "repo", "plugin", "prompt", "schedule"]),
     ("Меню и справка", ["menu", "help"]),
@@ -427,6 +460,7 @@ def help_text(ap: argparse.ArgumentParser) -> str:
               "  pullwarden review 123                    " + _t("# PR единственного репозитория конфига"),
               "  pullwarden review owner/name#123 --dry   " + _t("# без записи в GitHub"),
               "  pullwarden fix https://github.com/owner/name/pull/123",
+              "  pullwarden auto 123 --rounds 3             " + _t("# ревью и решение по кругу, не больше 3 кругов"),
               "  pullwarden review --all --json > result.json",
               "  pullwarden config set schedule.time 12:00",
               "  pullwarden config set --repo owner/name model opus",
@@ -551,6 +585,18 @@ def parser() -> argparse.ArgumentParser:
     f.add_argument("--prs", help=_t("номера PR через запятую"))
     _run_flags(f, _t("ничего не коммитить, не пушить и не публиковать"))
     f.set_defaults(func=cmd_fix)
+    a = sub.add_parser("auto", help=_t("автономно: ревью и решение комментариев по кругу, пока PR не готов к слиянию "
+                                       "или не кончились круги"))
+    a.add_argument("targets", nargs="*", metavar="PR", help=_t("123, owner/name#123 или ссылка на PR; один репозиторий"))
+    a.add_argument("--repo", help=_t("owner/name из конфига; нужен, если репозиториев несколько"))
+    a.add_argument("--prs", help=_t("номера PR через запятую"))
+    n = a.add_mutually_exclusive_group()
+    n.add_argument("--rounds", type=_positive, metavar="N", help=_t("не больше N кругов «ревью → решение»"))
+    from .auto import MAX_ROUNDS
+    n.add_argument("--until-ready", action="store_true", help=_t("до готовности к слиянию (не больше {} кругов); без "
+                                                                 "--rounds и --until-ready в терминале спросит", MAX_ROUNDS))
+    _run_flags(a, _t("один круг: ничего не публиковать, не коммитить и не пушить"))
+    a.set_defaults(func=cmd_auto)
     m = sub.add_parser("morning", help=_t("полный прогон: ревью по отбору, YouTrack, недельные метрики, сводка (так идёт по "
                                           "расписанию)"))
     m.add_argument("--weekly", action="store_true", help=_t("добавить недельные метрики не в weekly_day"))
