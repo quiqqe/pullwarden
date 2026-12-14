@@ -466,6 +466,7 @@ class PickTest(unittest.TestCase):
         p = {"number": 5, "headRefOid": "h1", "comments": {"nodes": [
             {"author": {"login": "me"}, "createdAt": "2026-01-03T10:00:00Z", "body": repo.marker}]}}
         self.assertEqual(menu.reviewed_cell(repo, p, "me", {"o/r#5": {"head": "h1"}}), "проверен")
+        self.assertEqual(menu.reviewed_cell(repo, p, "me", {"o/r#5": {"head": "h1", "unread": ["big.php"]}}), "не дочитан")
         self.assertEqual(menu.reviewed_cell(repo, p, "me", {"o/r#5": {"head": "h0"}}), "2026-01-03")
         self.assertEqual(menu.reviewed_cell(repo, dict(p, comments={"nodes": []}), "me", {}), "—")
         self.assertEqual(menu.reviewed_cell(repo, {"number": 5, "comments": {"nodes": []}}, "me", {"o/r#5": {"head": ""}}), "—")

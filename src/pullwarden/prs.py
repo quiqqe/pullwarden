@@ -50,6 +50,7 @@ def listing(repo: Repo, me: str, seen: dict) -> list[dict]:
             "created_at": p["createdAt"], "updated_at": p["updatedAt"], "head": p["headRefOid"], "labels": names,
             "status_label": next((x for x in names if x in repo.status_labels), ""),
             "reviewed_at": _reviewed_at(p, me, repo.marker), "reviewed_head": seen_head(seen, f"{repo.name}#{p['number']}"),
+            "unread": seen.get(f"{repo.name}#{p['number']}", {}).get("unread"),
             "url": f"https://github.com/{repo.name}/pull/{p['number']}",
         })
     return out

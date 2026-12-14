@@ -275,7 +275,7 @@ some round failed.
 
 | Command | `result` |
 |---|---|
-| `prs` | `{"prs": [{"repo", "number", "title", "author", "draft", "created_at", "updated_at", "head", "labels", "status_label", "reviewed_at", "reviewed_head", "url"}]}`. The current head is reviewed when `head == reviewed_head` |
+| `prs` | `{"prs": [{"repo", "number", "title", "author", "draft", "created_at", "updated_at", "head", "labels", "status_label", "reviewed_at", "reviewed_head", "unread", "url"}]}`. The current head is reviewed when `head == reviewed_head`; a non-empty `unread` (files the review did not finish) means reviewed partly, and the next run finishes them |
 | `runs` | `{"runs": [{"id", "kind", "status", "started_at", "finished_at", "dry", "exit_code", "report"}]}`. `status` adds `running`; runs from before JSON results have `unknown` and `exit_code: null` |
 | `report ID --json` | Prints that run's saved document as it is |
 | `doctor` | `{"config": true, "checks": [{"what", "ok", "hint"}]}` |
