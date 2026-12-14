@@ -95,6 +95,10 @@ class BlocksTest(unittest.TestCase):
         p = blocks.parse("отчёт\n<<<COVERAGE 5>>>\n- `a/b.php` — с 400-й строки\nc.php\n<<<END>>>\n<<<COVERAGE 6>>>\nвсё\n<<<END>>>")
         self.assertEqual(p.unread, {5: ["a/b.php", "c.php"], 6: []})
         self.assertEqual(p.text, "отчёт\n")  # блок не попадает в отчёт
+        # «всё» узнаётся по первому слову, путь — без кавычек и двоеточия после них
+        p = blocks.parse("x\n<<<COVERAGE 5>>>\nВсё.\n<<<END>>>\n<<<COVERAGE 6>>>\nвсё прочитано\n<<<END>>>\n"
+                         "<<<COVERAGE 7>>>\nEverything\n<<<END>>>\n<<<COVERAGE 8>>>\n`src/a.py`: с 200-й строки\n<<<END>>>")
+        self.assertEqual(p.unread, {5: [], 6: [], 7: [], 8: ["src/a.py"]})
         self.assertEqual(blocks.parse("без блока").unread, {})  # не сказала — неизвестно, а не «всё прочитано»
 
 

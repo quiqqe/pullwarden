@@ -458,6 +458,17 @@ if __name__ == "__main__":
 
 
 class PickTest(unittest.TestCase):
+    def test_reviewed_column_follows_seen_head(self):
+        # повторное ревью без новых находок комментария не пишет: «проверен» — по reviewed.json, как в `pullwarden prs`
+        from pullwarden.config import Repo
+        repo = Repo(name="o/r", path="/x")
+        p = {"number": 5, "headRefOid": "h1", "comments": {"nodes": [
+            {"author": {"login": "me"}, "createdAt": "2026-01-03T10:00:00Z", "body": repo.marker}]}}
+        self.assertEqual(menu.reviewed_cell(repo, p, "me", {"o/r#5": {"head": "h1"}}), "проверен")
+        self.assertEqual(menu.reviewed_cell(repo, p, "me", {"o/r#5": {"head": "h0"}}), "2026-01-03")
+        self.assertEqual(menu.reviewed_cell(repo, dict(p, comments={"nodes": []}), "me", {}), "—")
+        self.assertEqual(menu.reviewed_cell(repo, {"number": 5, "comments": {"nodes": []}}, "me", {"o/r#5": {"head": ""}}), "—")
+
     def test_pick_with_ghost_author_returns_numbers(self):
         script = (
             "import curses, json, sys\n"

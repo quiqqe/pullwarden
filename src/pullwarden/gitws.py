@@ -68,10 +68,17 @@ def git_quiet(*args: str) -> list[str]:
     return ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *args]
 
 
-def checkout(repo: Repo, n: int, branch: str, ref: str, wt: str, extra_fetch: tuple[str, ...] = ()) -> dict:
-    """Ветка PR — в свой ref (параллельные fetch не трогают общий FETCH_HEAD), worktree на нём; возвращает ctx."""
-    sh(*git_quiet("fetch", "-q", "--no-write-fetch-head", f"https://github.com/{repo.name}.git", f"+refs/heads/{branch}:{ref}",
-                  *extra_fetch), cwd=repo.path, check=True)
+def checkout(repo: Repo, n: int, branch: str, ref: str, wt: str, extra_fetch: tuple[str, ...] = (), sha: str = "") -> dict:
+    """Ветка PR — в свой ref (параллельные fetch не трогают общий FETCH_HEAD), worktree на нём; возвращает ctx.
+
+    sha — ровно эта версия, а не нынешняя вершина ветки: пока PR ждал очереди, в ветку могли запушить ещё. Её нет
+    среди полученного (ветку переписали) — берётся отдельно по SHA."""
+    url = f"https://github.com/{repo.name}.git"
+    sh(*git_quiet("fetch", "-q", "--no-write-fetch-head", url, f"+refs/heads/{branch}:{ref}", *extra_fetch), cwd=repo.path, check=True)
+    if sha and sh("git", "rev-parse", "--verify", "-q", f"{ref}^{{commit}}", cwd=repo.path).stdout.strip() != sha:
+        if sh("git", "cat-file", "-e", f"{sha}^{{commit}}", cwd=repo.path).returncode != 0:
+            sh(*git_quiet("fetch", "-q", "--no-write-fetch-head", url, sha), cwd=repo.path, check=True)
+        sh("git", "update-ref", ref, sha, cwd=repo.path, check=True)
     sh(*git_quiet("worktree", "add", "-q", "--detach", wt, ref), cwd=repo.path, check=True)
     # каталог git этого worktree запоминаем до модели: дальше git ходит только по нему
     return {"wt": wt, "gitdir": sh("git", "rev-parse", "--absolute-git-dir", cwd=wt, check=True).stdout.strip()}
