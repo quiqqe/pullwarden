@@ -179,7 +179,7 @@ launchd и Task Scheduler не догоняют время, на которое 
 
 ## Тесты
 
-`python3 -m unittest discover -s tests` — 235 тестов, ~60 секунд, бесплатно, на подставных `gh`, движке и локальном «GitHub»
+`python3 -m unittest discover -s tests` — 241 тест, ~70 секунд, бесплатно, на подставных `gh`, движке и локальном «GitHub»
 (bare-репозиторий через `url.insteadOf`); уведомлений ОС не шлют. Живые права: `python3 tests/live_permissions.py claude`.
 
 ## Надёжность прогона
