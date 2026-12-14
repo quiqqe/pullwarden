@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pullwarden import blocks, engines, fix, github, review  # noqa: E402
+from pullwarden import blocks, engines, fix, github, i18n, review  # noqa: E402
 from pullwarden.config import Repo  # noqa: E402
 from pullwarden.engines import Result  # noqa: E402
 from pullwarden.publish import Outcome, publish  # noqa: E402
@@ -357,6 +357,14 @@ class PromptTest(unittest.TestCase):
         self.assertNotIn("✅ →", p)  # для незаданного лейбла строки нет — модель не выдаст «LABEL 7: —»
         self.assertIn("вопросы к lead", p)
 
+    def test_changed_verdict_requires_comment(self):
+        # повторное ревью: старые блокеры исправлены, новых находок нет, вердикт ❌ → ✅ — без COMMENT в PR висел бы ❌
+        for code, want in (("ru", "Вердикт сменился (например, ❌ → ✅) или часть прошлых находок исправлена — COMMENT\nобязателен"),
+                           ("en", "If the verdict changed (e.g. ❌ → ✅) or some\nearlier findings were fixed, COMMENT is required")):
+            i18n.set_lang(code)
+            self.addCleanup(i18n.set_lang, i18n.DEFAULT)
+            self.assertIn(want, review.prompt(Repo(name="o/r", path="/x"), node(7, "2026-01-01", "2026-01-02"), {"size": 10, "prev": "c" * 40}))
+
     def test_repeat_review_points_to_delta(self):
         p = review.prompt(Repo(name="o/r", path="/x"), node(7, "2026-01-01", "2026-01-02"), {"size": 10, "prev": "c" * 40})
         for s in ("## Повторное ревью", "PRSHA `cccccccccc`", ".pullwarden-pr/delta.patch", ".pullwarden-pr/upstream.txt",
@@ -471,6 +479,52 @@ class RunTest(FakeGh):
         self.assertEqual(review.load_seen()["o/r#7"]["unread"], ["a.php", "b.php", "c.php", "d.php"])
         self.assertIn("Не дочитано (4), следующее ревью начнёт с этого: `a.php`, `b.php`, `c.php`, `d.php`", body)
 
+    def test_seen_written_per_pr_so_abort_keeps_published(self):
+        # #7 опубликован, на #8 прогон оборван: #7 записан, повторный прогон его не оплачивает
+        os.environ["GH_GRAPHQL"] = json.dumps({"data": {"repository": {
+            "p7": node(7, "2026-01-01", "2026-01-02"), "p8": node(8, "2026-01-01", "2026-01-02")}}})
+        review.mark_seen({"o/r#7": {"head": "old0000", "unread": []}})  # #7 проверялся и раньше: даты не выручат
+
+        class Abort(FakeEngine):
+            def run(s, prompt, policy, **kw):
+                if "PR #8" in prompt:
+                    raise KeyboardInterrupt
+                return super().run(prompt, policy, **kw)
+        engines.get = lambda name: Abort(text(COMMENT))
+        orig, review.PARALLEL = review.PARALLEL, 1  # #7 до #8, как в очереди
+        self.addCleanup(setattr, review, "PARALLEL", orig)
+        with self.assertRaises(KeyboardInterrupt) as e:
+            review.run([REPO], {"o/r": [7, 8]}, dry=False)
+        self.assertEqual(review.load_seen()["o/r#7"]["head"], HEAD)
+        self.assertNotIn("o/r#8", review.load_seen())
+        self.assertEqual([r.number for r in e.exception.partial.reviews], [7])
+
+    def test_reviews_keep_job_order_in_report(self):
+        os.environ["GH_GRAPHQL"] = json.dumps({"data": {"repository": {
+            "p7": node(7, "2026-01-01", "2026-01-02"), "p8": node(8, "2026-01-01", "2026-01-02")}}})
+
+        class Slow(FakeEngine):
+            def run(s, prompt, policy, **kw):
+                if "PR #7" in prompt:
+                    __import__("time").sleep(0.5)  # #7 закончит позже #8
+                return super().run(prompt, policy, **kw)
+        engines.get = lambda name: Slow(text(COMMENT))
+        r = review.run([REPO], {"o/r": [7, 8]}, dry=False)
+        self.assertEqual([x.number for x in r.reviews], [7, 8])
+        self.assertEqual(set(review.load_seen()), {"o/r#7", "o/r#8"})
+
+    def test_unposted_comment_not_marked_seen(self):
+        # GitHub не принял общий комментарий — в PR ревью нет: следующий прогон берёт PR снова
+        os.environ["GH_FAIL"] = json.dumps({"issues/7/comments": "HTTP 502"})
+        engines.get = lambda name: FakeEngine(text(COMMENT, IN_DIFF))
+        body = review.run([REPO], {"o/r": [7]}, dry=False).report.read_text(encoding="utf-8")
+        self.assertEqual(review.load_seen(), {})
+        self.assertIn("PR не отмечен проверенным: следующий прогон проверит его заново", body)
+        del os.environ["GH_FAIL"]
+        again = review.run([REPO], {"o/r": [7]}, dry=False, if_new=True)
+        self.assertEqual([r.number for r in again.reviews], [7])
+        self.assertEqual(again.skipped, [])
+
     def test_legacy_sha_record_still_skips_reviewed_head(self):
         review.mark_seen({"o/r#7": HEAD})  # запись до появления COVERAGE
         engines.get = lambda name: FakeEngine(text(COMMENT))
@@ -560,6 +614,34 @@ class PrepareTest(FakeGh):
         self.assertFalse(os.path.exists(wt))
         self.assertEqual(git("status", "--porcelain", cwd=self.clone), self.status_before)  # клон человека не тронут
         self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.clone), "main")
+
+    def _push_more(self, force=False):
+        remote = os.path.join(self.tmp, "gh", "o", "r.git")
+        git("switch", "-q", "feature", cwd=self.clone)
+        if force:
+            git("reset", "-q", "--hard", "main", cwd=self.clone)
+        Path(self.clone, "a.php").write_text("<?php\n$old = 99;\n")
+        git("commit", "-qam", "later", cwd=self.clone)
+        git("push", "-qf", remote, "HEAD:refs/heads/feature", cwd=self.clone)
+        git("switch", "-q", "main", cwd=self.clone)
+
+    def test_worktree_at_reviewed_head_when_branch_moved(self):
+        # пока PR ждал очереди, в ветку пушнули ещё (или переписали её): модель читает ровно ту версию, что в diff.patch
+        os.environ["GH_GRAPHQL"] = "{}"
+        repo = Repo(name="o/r", path=self.clone)
+        pr = {"number": 7, "headRefName": "feature", "baseRefName": "main", "headRefOid": self.head, "additions": 3, "deletions": 1}
+        for force in (False, True):
+            with self.subTest(force=force):
+                self._push_more(force)
+                wt, ref = os.path.join(self.tmp, f"wt{force}"), "refs/pullwarden/review-7"
+                review.prepare(repo, pr, wt, ref)
+                try:
+                    self.assertEqual(Path(wt, "a.php").read_text(), "<?php\n$old = 2;\n")
+                    self.assertEqual(git("rev-parse", "HEAD", cwd=wt), self.head)
+                    self.assertIn("+$old = 2;", Path(wt, review.DATA, "diff.patch").read_text())
+                finally:
+                    review.gitws.remove(repo, wt, ref)
+                    git("update-ref", "-d", f"{ref}-base", cwd=self.clone)
 
     def _second_round(self):
         """После ревью head1 в main появился lib.php, ветку слили с main и ещё раз поменяли a.php."""

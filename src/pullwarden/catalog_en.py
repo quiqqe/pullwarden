@@ -763,6 +763,8 @@ EN = {
         "no conflicts\n",
     "Общий комментарий не опубликован, отправить: `gh pr comment {} --repo {} --body-file {}`":
         "The general comment was not published, to send it: `gh pr comment {} --repo {} --body-file {}`",
+    "PR не отмечен проверенным: следующий прогон проверит его заново. Отправил вручную — следующий прогон увидит свой комментарий и старые находки не повторит.":
+        "The PR is not marked as reviewed: the next run will review it again. If you send it by hand, the next run will see the comment and will not repeat its findings.",
     "Комментарии на строках не опубликованы ({}), проверь PR и отправь: `gh api -X POST repos/{}/pulls/{}/reviews --input {}`":
         "Line comments were not published ({}), check the PR and send them: `gh api -X POST repos/{}/pulls/{}/reviews --input {}`",
     "◀ {}#{} готово, ${:.2f}":

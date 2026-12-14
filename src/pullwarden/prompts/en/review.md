@@ -114,7 +114,11 @@ Verdict box: ❌ is `[!CAUTION]`, ⏳ is `[!WARNING]`, ✅ is `[!TIP]`. After `�
 
 Do not output empty sections. With no findings still output COMMENT, with the line "No findings." instead of the sections; skip it
 only if your latest general comment with `{marker}` in comments.json already says "No findings." and there are no commits after
-it. If there are only old findings that still hold and no new ones, COMMENT is not needed.
+it. If there are only old findings that still hold and no new ones, COMMENT is not needed only if the verdict is the same as in
+your latest general comment and none of the earlier findings has been fixed since. If the verdict changed (e.g. ❌ → ✅) or some
+earlier findings were fixed, COMMENT is required, otherwise the PR keeps showing the old verdict. In it, instead of the sections,
+put the line "No new findings." and the number of earlier findings still open; do not list them or repeat them as separate
+blocks — they are already in their threads.
 
 Every finding and every suggestion from COMMENT also goes as a separate block. About code: on its own line, even if that line is
 not in diff.patch or the PR does not change that file: pullwarden will put it on the line, on the file, or as a regular comment
