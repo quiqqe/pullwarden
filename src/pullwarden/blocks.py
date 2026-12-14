@@ -18,7 +18,8 @@ NOTE = re.compile(r"<<<NOTE (\d+)>>>\n" + _BODY + r"\n<<<END>>>", re.S)
 THREAD = re.compile(r"<<<THREAD (\S+) (fixed|not_fixed|question)>>>\n" + _BODY + r"\n?<<<END>>>", re.S)
 COVERAGE = re.compile(r"<<<COVERAGE (\d+)>>>\n" + _BODY + r"\n<<<END>>>", re.S)
 LABEL = re.compile(r"^<<<LABEL (\d+): *(.+?) *>>>$", re.M)
-ALL = {"всё", "все", "all", "-", "—"}  # строка «прочитано всё» в COVERAGE; модель пишет на языке промпта
+# строка «прочитано всё» в COVERAGE — по первому слову: «Всё.», «всё прочитано»; модель пишет на языке промпта
+ALL = {"всё", "все", "all", "everything", "-", "—"}
 _LEFTOVER = re.compile(r"^<<<(?:COMMENT|INLINE|NOTE|THREAD|LABEL|COVERAGE|END)\b.*$", re.M)
 
 
@@ -48,9 +49,9 @@ def _paths(body: str) -> list[str]:
     """Строки COVERAGE «путь — что осталось», возможно пунктами списка и в обратных кавычках → пути."""
     out = []
     for line in body.splitlines():
-        line = line.strip().lstrip("-*• ")
-        if line and line.lower() not in ALL:
-            out.append(line.split()[0].strip("`,;"))
+        words = line.strip().lstrip("-*• ").split()
+        if words and words[0].strip(".,;:!").lower() not in ALL:
+            out.append(words[0].strip("`,;:"))
     return out
 
 

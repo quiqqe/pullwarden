@@ -28,6 +28,7 @@ class Outcome:
     held_comment: str = ""
     held_lines: list[dict] = field(default_factory=list)
     held_sha: str = ""
+    comment_failed: bool = False  # GitHub не принял общий комментарий
 
     def op(self, what: str, status: str, result: str = ""):
         self.ops.append((what, status, result[:200]))
@@ -54,7 +55,7 @@ def publish(repo: Repo, pr: int, parsed: Parsed, out: Outcome, dry: bool) -> Non
             url = github.post_json(f"repos/{repo.name}/issues/{n}/comments", {"body": _body(text, repo.marker)})
             out.op(_t("комментарий #{}", n), "ok", url)
         except github.GhError as e:
-            comment_ok = False
+            comment_ok, out.comment_failed = False, True
             out.op(_t("комментарий #{}", n), "error", str(e))
             out.unposted.append((_t("комментарий #{}", n), text))
             out.held_comment = text

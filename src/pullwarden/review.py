@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -184,7 +185,7 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str, prev: dict | None = None) -
     ревью идёт по дельте: delta.patch, upstream.txt, unread.txt и ["prev"] в ответе. Иначе — полное."""
     n, base_ref = pr["number"], f"{ref}-base"
     ctx = gitws.checkout(repo, n, pr["headRefName"], ref, wt,
-                         extra_fetch=(f"+refs/heads/{pr['baseRefName']}:{base_ref}",))
+                         extra_fetch=(f"+refs/heads/{pr['baseRefName']}:{base_ref}",), sha=pr["headRefOid"])
     head, base = pr["headRefOid"], gitws.wgit(ctx, "rev-parse", base_ref, check=True).stdout.strip()
     mb = gitws.wgit(ctx, "merge-base", base, head, check=True).stdout.strip()
     data = Path(wt, DATA)
@@ -278,6 +279,9 @@ def held_files(repo: Repo, n: int, out: Outcome, stamp: str) -> list[str]:
         f = base.with_suffix(".md")
         f.write_text(out.held_comment if out.held_comment.startswith(repo.marker) else f"{repo.marker}\n{out.held_comment}", encoding="utf-8")
         lines += ["", _t("Общий комментарий не опубликован, отправить: `gh pr comment {} --repo {} --body-file {}`", n, repo.name, f)]
+        if out.comment_failed:
+            lines.append(_t("PR не отмечен проверенным: следующий прогон проверит его заново. Отправил вручную — "
+                            "следующий прогон увидит свой комментарий и старые находки не повторит."))
     if out.held_lines:
         f = base.with_suffix(".review.json")
         f.write_text(json.dumps({"commit_id": out.held_sha, "event": "COMMENT", "comments": out.held_lines,
@@ -339,7 +343,9 @@ def review_one(repo: Repo, pr: dict, dry: bool, stamp: str, me: str = "", prev: 
     for what, text in out.unposted:
         lines += ["", _t("<details><summary>Не опубликовано: {}</summary>", what), "", text.strip(), "", "</details>"]
     lines.append(_t("\nСтоимость: ${:.2f}. Поток: {}", res.cost, util.file_link(raw)))
-    r.verdict, r._answered = verdict(parsed.text), bool(parsed.text.strip())
+    # общий комментарий не ушёл — в PR ревью нет (строки без него придержаны): head не считается проверенным,
+    # следующий прогон проверит снова
+    r.verdict, r._answered = verdict(parsed.text), bool(parsed.text.strip()) and not out.comment_failed
     r._unread = unread_files(parsed.unread.get(n), info.get("patches", {}))
     if r._unread:
         lines += ["", _t("Не дочитано ({}), следующее ревью начнёт с этого: ", len(r._unread)) + ", ".join(f"`{x}`" for x in r._unread)]
@@ -372,9 +378,9 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
     stamp = stamp or datetime.now().strftime("%Y-%m-%d-%H%M%S")
     result = ReviewRun(report=state_dir("reports") / f"review-{stamp}.md")
     header: list[str] = []
+    jobs, order = [], {}
     try:
         me, seen = github.me(), load_seen()
-        jobs = []
         for repo in repos:
             if prs is not None and repo.name not in prs:
                 continue
@@ -390,15 +396,23 @@ def run(repos: list[Repo], prs: dict[str, list[int]] | None, dry: bool, stamp: s
             header.append(_t("- {}: в ревью {}", repo.name, ', '.join(f"[#{p['number']}]({util.GH}/{repo.name}/pull/{p['number']})" for p in take) or _t("нет"))
                           + (_t("; пропущены: {}", '; '.join(w.detail for w in skip)) if skip else ""))
             jobs += [(repo, p) for p in take]
-        with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
-            for r in ex.map(lambda j: review_one(j[0], j[1], dry, stamp, me, seen.get(f"{j[0].name}#{j[1]['number']}")), jobs):
+        order.update({(repo.name, p["number"]): i for i, (repo, p) in enumerate(jobs)})
+        lock = threading.Lock()
+
+        def job(j):
+            r = review_one(j[0], j[1], dry, stamp, me, seen.get(f"{j[0].name}#{j[1]['number']}"))
+            with lock:  # запись сразу за публикацией: оборванный прогон не оплатит этот PR повторно
                 result.reviews.append(r)
-        if not dry:  # сухой прогон ничего не опубликовал — head не считается проверенным
-            mark_seen({f"{r.repo}#{r.number}": {"head": r.head, "unread": r._unread} for r in result.reviews if r._answered})
+                if not dry and r._answered:  # сухой прогон ничего не опубликовал — head не считается проверенным
+                    mark_seen({f"{r.repo}#{r.number}": {"head": r.head, "unread": r._unread}})
+        with ThreadPoolExecutor(max_workers=PARALLEL) as ex:
+            for _ in ex.map(job, jobs):  # map при исключении снимает ещё не начатые PR
+                pass
     except BaseException as e:
         e.partial = result  # guarded положит сделанное в JSON-итог: часть PR уже опубликована
         raise
     finally:
+        result.reviews.sort(key=lambda r: order.get((r.repo, r.number), 0))
         result.report.parent.mkdir(parents=True, exist_ok=True)
         result.report.write_text(_t("# Ревью {}{}\n\n", stamp, _t(" (сухой режим)") if dry else '')
                                  + "\n".join(summary(result.reviews) + header) + "\n\n"

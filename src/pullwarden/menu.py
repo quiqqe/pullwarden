@@ -496,21 +496,30 @@ def age(iso: str) -> str:
     return _t("{}д", (datetime.now(timezone.utc) - datetime.fromisoformat(iso.replace('Z', '+00:00'))).days)
 
 
-def pick_prs(stdscr, repo: config.Repo, nodes: list[dict], me: str) -> list[int]:
+def reviewed_cell(repo: config.Repo, p: dict, me: str, seen: dict) -> str:
+    """Колонка «ревью»: нынешний head уже проверен (reviewed.json, как в `pullwarden prs`) или дата последнего
+    комментария pullwarden — повторное ревью без новых находок комментария не оставляет, дата одна врала бы."""
+    from .review import _reviewed_at, seen_head
+    if p.get("headRefOid") and seen_head(seen, f"{repo.name}#{p['number']}") == p["headRefOid"]:
+        return _t("проверен")
+    return _reviewed_at(p, me, repo.marker)[:10] or "—"
+
+
+def pick_prs(stdscr, repo: config.Repo, nodes: list[dict], me: str, seen: dict | None = None) -> list[int]:
     """Выбор PR: пробел — отметить, a — все/никого, Enter — запустить, q — выход."""
     curses.curs_set(0)
     curses.use_default_colors()
     curses.init_pair(1, curses.COLOR_CYAN, -1)
     curses.init_pair(2, curses.COLOR_GREEN, -1)
     curses.init_pair(3, curses.COLOR_YELLOW, -1)
-    from .review import _reviewed_at
+    seen = seen or {}
     rows = []
     for p in sorted(nodes, key=lambda p: p["updatedAt"], reverse=True):
         names = [l["name"] for l in p["labels"]["nodes"]]
         status = ", ".join(x for x in names if x in repo.status_labels) or "—"
         other = ", ".join(x for x in names if x not in repo.status_labels and x != repo.label)
         head = (f" #{p['number']:<6}{'d' if p['isDraft'] else ' '} {((p.get('author') or {}).get('login') or 'ghost')[:14]:<14} "
-                f"{age(p['updatedAt']):>4} {(_reviewed_at(p, me, repo.marker)[:10] or '—'):<10} ")
+                f"{age(p['updatedAt']):>4} {reviewed_cell(repo, p, me, seen)[:10]:<10} ")
         rows.append((p["number"], head, f"{status[:16]:<16} ", f"{other[:14]:<14} {p['title']}", status != "—"))
     cur, top, chosen = 0, 0, set()
     while True:
@@ -596,7 +605,7 @@ def pause(state: list | None) -> None:
 
 
 def main() -> int:
-    from .review import state_dir
+    from .review import load_seen, state_dir
     tty = termios.tcgetattr(sys.stdin) if termios and sys.stdin.isatty() else None
     path = config.config_path()
     if not path.exists():  # первый запуск: язык, затем конфиг без репозиториев — дальше всё настраивается здесь же
@@ -632,7 +641,7 @@ def main() -> int:
                 print(_t("не удалось получить PR: {}", e))
                 pause(tty)
                 continue
-            picked = curses.wrapper(pick_prs, repo, nodes, me) if nodes else []
+            picked = curses.wrapper(pick_prs, repo, nodes, me, load_seen()) if nodes else []
             if not picked:
                 print(_t("ничего не выбрано") if nodes else _t("открытых PR нет"))
             else:

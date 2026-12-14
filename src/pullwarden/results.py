@@ -48,7 +48,7 @@ class Review:
     tool_errors: list[str] = field(default_factory=list)
     raw: str = ""
     _lines: list[str] = field(default_factory=list)
-    _answered: bool = False  # модель выдала отчёт — head считается проверенным
+    _answered: bool = False  # модель выдала отчёт и общий комментарий не упал — head считается проверенным
     _unread: list[str] | None = None  # что модель не дочитала; None — блока COVERAGE не было
 
     @property
