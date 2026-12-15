@@ -179,6 +179,19 @@ def _gh_json(*args) -> object:
         return {"pullwarden_error": str(e)}
 
 
+LINKED_MAX = 20
+
+
+def linked_prs(repo: Repo, info: object, n: int) -> list:
+    """PR этого репозитория из описания (#N и ссылки) — с состоянием сейчас: без него модель берёт порядок стека
+    из описания и пишет «мержить после #N», хотя #N давно влит."""
+    body = info.get("body") if isinstance(info, dict) else None
+    found = re.findall(rf"(?:github\.com/{re.escape(repo.name)}/pull/|(?<![\w/&])#)(\d+)\b", body or "", re.I)
+    nums = [x for x in dict.fromkeys(int(x) for x in found) if x != n][:LINKED_MAX]
+    return [_gh_json("pr", "view", str(x), "--repo", repo.name, "--json", "number,title,state,mergedAt,baseRefName,headRefName")
+            for x in nums]
+
+
 def _line_comments(repo: Repo, n: int) -> object:
     try:
         return github.line_comments(repo.name, n)
@@ -222,7 +235,8 @@ def prepare(repo: Repo, pr: dict, wt: str, ref: str, prev: dict | None = None) -
         time.sleep(5)
         info = _gh_json("pr", "view", str(n), "--repo", repo.name, "--json", fields)
     (data / "pr.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
-    comments = {"issue": _gh_json("api", f"repos/{repo.name}/issues/{n}/comments", "--paginate", "--jq",
+    (data / "linked.json").write_text(json.dumps(linked_prs(repo, info, n), ensure_ascii=False, indent=1), encoding="utf-8")
+    comments ={"issue": _gh_json("api", f"repos/{repo.name}/issues/{n}/comments", "--paginate", "--jq",
                                   "[.[] | {user: .user.login, created_at, body}]"),
                 "lines": _line_comments(repo, n)}
     (data / "comments.json").write_text(json.dumps(comments, ensure_ascii=False, indent=1), encoding="utf-8")

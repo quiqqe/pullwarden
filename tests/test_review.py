@@ -35,6 +35,8 @@ elif a[:2] == ["pr", "view"] and "headRefOid" in a:
     print(os.environ.get("GH_HEAD", "abcdef0123456789"))
 elif a[0] == "api" and "/compare/" in a[1]:
     print(os.environ.get("GH_COMPARE", json.dumps({"status": "diverged", "files": [], "n": 0})))
+elif a[:2] == ["pr", "view"] and "labels" not in a and a[2] in json.loads(os.environ.get("GH_PRS", "{}")):
+    print(json.dumps(json.loads(os.environ["GH_PRS"])[a[2]]))
 elif a[:2] == ["pr", "view"] and "labels" in a:
     print("\n".join(json.loads(os.environ.get("GH_LABELS", "[]"))))
 elif a[:2] == ["pr", "edit"]:
@@ -662,6 +664,32 @@ class PrepareTest(FakeGh):
         self.assertFalse(os.path.exists(wt))
         self.assertEqual(git("status", "--porcelain", cwd=self.clone), self.status_before)  # клон человека не тронут
         self.assertEqual(git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.clone), "main")
+
+    def test_linked_prs_with_current_state(self):
+        # описание ставит #5 раньше, но #5 уже влит: модель должна видеть это, а не только порядок из описания
+        os.environ["GH_GRAPHQL"] = "{}"
+        body = ("1. https://github.com/o/r/pull/5 — от main\n2. #7 — этот, после 1\n3. https://github.com/O/R/pull/6\n"
+                "чужой: https://github.com/x/y/pull/8, якорь a#9, &#10; и снова #5, #11")
+        os.environ["GH_PRS"] = json.dumps({"7": {"body": body, "mergeable": "MERGEABLE"},
+                                           "5": {"number": 5, "state": "MERGED", "mergedAt": "2026-12-15T09:27:14Z"},
+                                           "6": {"number": 6, "state": "OPEN", "mergedAt": None}})
+        repo = Repo(name="o/r", path=self.clone)
+        pr = {"number": 7, "headRefName": "feature", "baseRefName": "main", "headRefOid": self.head, "additions": 3, "deletions": 1}
+        wt, ref = os.path.join(self.tmp, "wt"), "refs/pullwarden/review-7"
+        review.prepare(repo, pr, wt, ref)
+        try:
+            linked = json.loads(Path(wt, review.DATA, "linked.json").read_text())
+        finally:
+            review.gitws.remove(repo, wt, ref)
+        self.assertEqual([x.get("number") for x in linked], [5, 6, None])  # без себя, чужих репо, якорей и повторов
+        self.assertEqual(linked[0]["state"], "MERGED")
+        self.assertIn("pullwarden_error", linked[2])  # #11 не прочитался — модель видит, что не проверено
+        asked = [c["args"][2] for c in self.calls() if c["args"][:2] == ["pr", "view"] and "number,title,state,mergedAt,baseRefName,headRefName" in c["args"]]
+        self.assertEqual(asked, ["5", "6", "11"])
+
+    def test_linked_prs_without_description(self):
+        self.assertEqual(review.linked_prs(REPO, {"pullwarden_error": "x"}, 7), [])
+        self.assertEqual(review.linked_prs(REPO, {"body": None}, 7), [])
 
     def _push_more(self, force=False):
         remote = os.path.join(self.tmp, "gh", "o", "r.git")
