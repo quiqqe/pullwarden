@@ -8,6 +8,8 @@ GitHub: pullwarden does it from your blocks below.
 - `.pullwarden-pr/base/<path>`: the MB version of a changed file; if there is no file, the file is new in the PR.
 - The other files in the working directory are the PRSHA version: take line numbers for blocks from here.
 - `.pullwarden-pr/pr.json`: description, author, labels, assignees, reviews, CI (statusCheckRollup), mergeable, size, files.
+- `.pullwarden-pr/linked.json`: PRs of this repository mentioned in the description, with their state right now (`state`: OPEN,
+  MERGED, CLOSED; `mergedAt`).
 - `.pullwarden-pr/ci-failed.log`: logs of failed CI checks. `.pullwarden-pr/conflicts.txt`: conflicts with the base.
 - `.pullwarden-pr/comments.json`: comments already published: `issue` are general, `lines` are on lines and have `resolved`,
   whether the thread is closed. Texts starting with `{marker}` are your earlier ones: do not repeat their open findings. If a
@@ -76,6 +78,9 @@ fails, mark `(origin not verified)` and give the reason in the report.
 
 The verdict is mechanical: there is a blocker → ❌ do not merge; no blockers but it waits for another PR → ⏳ merge after #N;
 otherwise ✅ merge.
+It waits only for a PR that is still OPEN in linked.json (or whose branch is the base of this PR). A merged (MERGED) PR is not
+waited for, even if the description puts it first: do not name it, decide by the rest. If a PR's state is missing from
+linked.json, it could not be checked: say so in the report and do not give ⏳ for it.
 
 ## What to output
 
@@ -110,7 +115,18 @@ what was not). Then the blocks, markers on separate lines, the text between them
 <sub>Checked: code {checked}, CI, conflicts, write-up. Comment created by Pullwarden{questions}.</sub>
 <<<END>>>
 
-Verdict box: ❌ is `[!CAUTION]`, ⏳ is `[!WARNING]`, ✅ is `[!TIP]`. After `·` in a section heading comes the number of findings in it.
+Verdict box: ❌ is `[!CAUTION]`, ✅ is `[!TIP]`. ⏳ is two boxes in a row with a blank line between them: first about the code
+itself, then the order:
+
+> [!TIP]
+> **Code: ✅ ready to merge**
+> The main point in one phrase.
+
+> [!WARNING]
+> **Verdict: ⏳ merge after #N**
+> Which PR is still open and why this one waits for it.
+
+After `·` in a section heading comes the number of findings in it.
 
 Do not output empty sections. With no findings still output COMMENT, with the line "No findings." instead of the sections; skip it
 only if your latest general comment with `{marker}` in comments.json already says "No findings." and there are no commits after
