@@ -79,15 +79,34 @@ FIELDS = """number title isDraft updatedAt createdAt headRefOid headRefName base
   labels(first: 20) { nodes { name } }
   commits(last: 1) { nodes { commit { committedDate } } }
   comments(last: 100) { nodes { author { login } createdAt body } }"""
-SEARCH = 'query($q: String!) { search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { %s } } } }' % FIELDS
-LIGHT = "query($q: String!) { search(query: $q, type: ISSUE, first: 100) { nodes { ... on PullRequest { number updatedAt } } } }"
+PAGE = 100  # больше за один запрос GitHub не отдаёт
+SEARCH = """query($q: String!%s) { search(query: $q, type: ISSUE, first: 100%s) { pageInfo { hasNextPage endCursor }
+  nodes { ... on PullRequest { %s } } } }"""
+
+
+def search_prs(q: str, fields: str) -> list[dict]:
+    """Все страницы поиска. Порядок задан явно, чтобы обновление PR между запросами не сдвигало страницы; PR, попавший
+    на две страницы, берётся один раз. ponytail: поиск GitHub отдаёт не больше 1000 PR."""
+    out, cursor = {}, ""
+    while True:
+        query = SEARCH % ((", $after: String!", ", after: $after", fields) if cursor else ("", "", fields))
+        page = graphql(query, q=q + " sort:created-desc", **({"after": cursor} if cursor else {}))["search"]
+        for n in page["nodes"]:
+            if n:
+                out.setdefault(n["number"], n)
+        if not page["pageInfo"]["hasNextPage"]:
+            return list(out.values())
+        cursor = page["pageInfo"]["endCursor"]
 
 
 def prs_by_number(repo: str, numbers: list[int]) -> list[dict]:
     owner, name = repo.split("/")
-    parts = " ".join(f"p{n}: pullRequest(number: {n}) {{ {FIELDS} }}" for n in numbers)
-    data = graphql(f'query {{ repository(owner: "{owner}", name: "{name}") {{ {parts} }} }}')
-    return [v for v in data["repository"].values() if v]
+    out = []
+    for i in range(0, len(numbers), PAGE):
+        parts = " ".join(f"p{n}: pullRequest(number: {n}) {{ {FIELDS} }}" for n in numbers[i:i + PAGE])
+        data = graphql(f'query {{ repository(owner: "{owner}", name: "{name}") {{ {parts} }} }}')
+        out += [v for v in data["repository"].values() if v]
+    return out
 
 
 def open_prs(repo: str, label: str, cache_dir: Path) -> list[dict]:
@@ -101,9 +120,9 @@ def open_prs(repo: str, label: str, cache_dir: Path) -> list[dict]:
     except (OSError, ValueError):
         cached = None
     if cached is None:
-        nodes = [n for n in graphql(SEARCH, q=q)["search"]["nodes"] if n]
+        nodes = search_prs(q, FIELDS)
     else:
-        light = [n for n in graphql(LIGHT, q=q)["search"]["nodes"] if n]
+        light = search_prs(q, "number updatedAt")
         changed = [n["number"] for n in light if cached.get(n["number"], {}).get("updatedAt") != n["updatedAt"]]
         fresh = {n["number"]: n for n in prs_by_number(repo, changed)} if changed else {}
         nodes = [fresh.get(n["number"]) or cached[n["number"]] for n in light if n["number"] in fresh or n["number"] in cached]
