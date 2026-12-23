@@ -1,6 +1,7 @@
 """Ревью на подставных gh и движке: отбор PR, публикация, промпт, прогон до отчёта. GitHub не трогается."""
 import json
 import os
+import re
 
 os.environ["PULLWARDEN_NO_NOTIFY"] = "1"  # тесты не шлют уведомления ОС человеку
 import stat
@@ -80,6 +81,48 @@ class FakeGh(unittest.TestCase):
 
     def posts(self):
         return [(c["args"][c["args"].index("-X") + 2], c["payload"]) for c in self.calls() if "-X" in c["args"]]
+
+
+class OpenPrsPagesTest(unittest.TestCase):
+    """Больше 100 открытых PR: GitHub отдаёт поиск страницами по 100, список должен быть полным."""
+
+    def setUp(self):
+        from unittest import mock
+        self.updated = {n: "t1" for n in range(250, 0, -1)}
+        self.asked = []  # сколько PR запрошено по номерам в каждом вызове
+        self.cache = Path(tempfile.mkdtemp())
+        self.enterContext(mock.patch.object(github, "graphql", self.graphql))
+
+    def graphql(self, query, **v):
+        numbers = [int(n) for n in re.findall(r"pullRequest\(number: (\d+)\)", query)]
+        if numbers:
+            self.asked.append(len(numbers))
+            return {"repository": {f"p{n}": {"number": n, "updatedAt": self.updated[n]} for n in numbers}}
+        start = int(v.get("after", 0))
+        # страница начинается с PR, который уже был на прошлой: список сдвинулся между запросами
+        rows = list(self.updated)[max(0, start - 1):start + 100]
+        return {"search": {"pageInfo": {"hasNextPage": start + 100 < len(self.updated), "endCursor": str(start + 100)},
+                           "nodes": [{"number": n, "updatedAt": self.updated[n]} for n in rows]}}
+
+    def numbers(self):
+        return [p["number"] for p in github.open_prs("o/r", "", self.cache)]
+
+    def test_all_pages_without_and_with_cache(self):
+        self.assertEqual(self.numbers(), list(self.updated))
+        self.assertEqual(self.numbers(), list(self.updated))
+        self.assertEqual(self.asked, [])  # ничего не изменилось — полные данные не перезапрашиваются
+
+    def test_cache_cut_at_100_is_completed(self):
+        every = self.updated
+        self.updated = dict(list(every.items())[:100])
+        self.numbers()
+        self.updated = every
+        self.assertEqual(self.numbers(), list(every))
+        self.assertEqual(self.asked, [100, 50])  # большой запрос делится
+
+    def test_no_open_prs(self):
+        self.updated = {}
+        self.assertEqual(self.numbers(), [])
 
 
 class GhRetryTest(unittest.TestCase):
